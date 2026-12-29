@@ -1,0 +1,11 @@
+# made by vim.pack, or with :helptags
+/doc/tags
+
+# left behind by Neovim
+*.sw[a-p]
+*~
+.nvimlog
+
+# settings of tools for this computer only
+/.claude/settings.local.json
+/.luarc.json

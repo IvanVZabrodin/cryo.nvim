@@ -1,0 +1,287 @@
+*cryo.txt*	A package manager for Neovim, on top of |vim.pack|
+
+==============================================================================
+CONTENTS						*cryo* *cryo.nvim*
+
+	1. Setup			|cryo-setup|
+	   Settings			|cryo-settings|
+	   Types			|cryo-types|
+	2. Modules			|cryo-modules|
+	   Fields			|cryo-module-fields|
+	   Events			|cryo-module-events|
+	   Versions			|cryo-versions|
+	   Builds			|cryo-builds|
+	   Merging			|cryo-merging|
+	   Loading			|cryo-loading|
+	3. Cryo modules			|cryo-cryomodules|
+	4. Lua functions		|cryo-lua|
+	5. Autocommands			|cryo-events|
+	6. Files			|cryo-files|
+
+The `:Cryo` window and its commands are described in |cryo-manager|, and the UI
+library in |cryo-ui|.
+
+==============================================================================
+1. SETUP						*cryo-setup*
+
+Neovim 0.12 or newer and git are needed. In init.lua: >lua
+
+	vim.pack.add({ "https://github.com/IvanVZabrodin/cryo.nvim" })
+	require("cryo").setup("options")
+<
+This reads the options from `lua/options.lua`, which has to return a table. The
+name can be that of any Lua module. The table can also be given directly: >lua
+
+	require("cryo").setup({
+		modules = { "folke/todo-comments.nvim" },
+	})
+<
+Everything in the options is optional:
+
+	modules		what to load, see |cryo-modules|
+	cryo		settings of cryo itself, see |cryo-settings|
+	{name}		options of the module with that name
+
+Neovim asks before it installs plugins. Cryo is updated like any other plugin,
+with `:Cryo update cryo.nvim`.
+
+------------------------------------------------------------------------------
+SETTINGS						*cryo-settings*
+
+These are the defaults: >lua
+
+	{
+		cryo = {
+			border = "rounded",
+			width = 0.85, -- of the editor
+			height = 0.8,
+			animate = true,
+			mouse = true,
+			-- "install" shows progress when plugins are missing,
+			-- "always" at every start, "never" not at all
+			startup_view = "install",
+		},
+	}
+<
+------------------------------------------------------------------------------
+TYPES							*cryo-types*
+
+The options and modules have types, with which lua_ls can complete and check
+them: `Cryo.Config`, `Cryo.Specs` (a list of modules), `Cryo.Spec` (one of them)
+and `Cryo.Module`. They are in `lua/cryo/types.lua`. With lazydev.nvim, this makes
+lua_ls find them: >lua
+
+	library = { { path = "cryo.nvim", words = { "Cryo%." } } }
+<
+==============================================================================
+2. MODULES						*cryo-modules*
+
+A module is a plugin from GitHub, or a Lua module of your own. The options have
+those to load under `modules`, and their options under their names: >lua
+
+	return {
+		modules = {
+			-- a plugin
+			"folke/todo-comments.nvim",
+			-- with a name, and more fields
+			tree = {
+				"nvim-neo-tree/neo-tree.nvim",
+				dependencies = { "MunifTanjim/nui.nvim" },
+				opts = { popup_border_style = "rounded" },
+			},
+			-- lua/my/module.lua
+			"my.module",
+		},
+		tree = { window = { width = 30 } },
+	}
+<
+Anything with a "/" is a plugin. A module can be referred to by its path, by its
+name, or by the last part of its path without ".nvim": "todo-comments".
+
+------------------------------------------------------------------------------
+FIELDS							*cryo-module-fields*
+
+	[1] or path	Where it is. `path` can also be a table:
+			`{ "user/repo", branch = "dev" }`.
+	branch, tag, commit, version, pin
+			Which version to use, see |cryo-versions|.
+	build		What to run after installing or updating it, see
+			|cryo-builds|.
+	executables	Programs it needs, like `{ "rg", { "cc", "gcc" } }`. Of
+			those in a nested list, any will do. The health tab of
+			`:Cryo` reports missing ones.
+	enabled		`false` to not install or load it.
+	opts		Options, given to its `setup()`.
+	setup		A function called with the options, in place of the
+			plugin's own `setup()`. `false` to call nothing.
+	modname		What to `require()`, if it isn't the plugin's name.
+	dependencies	Modules that are loaded before this one.
+	dependors	Modules that need this one. Used to configure another
+			module, if it's there, from this one.
+	submodules	Modules that come with this one, but are loaded on
+			their own terms.
+	events		What to load it on, see |cryo-module-events|.
+	lazy		`true` to not load it at startup, `false` to do so even
+			if it has `events` or is nested.
+	priority	Higher ones are loaded first, 0 by default. What a
+			module depends on gets at least the same priority.
+	forgive		`true` to not complain if it can't be found.
+	cryo		`true` if a plugin is a cryo module, `false` if a Lua
+			module isn't one. See |cryo-cryomodules|.
+
+These are also there as types, see |cryo-types|.
+
+------------------------------------------------------------------------------
+EVENTS						*cryo-module-events*
+
+Each of a module's `events` is one of these. The first that happens loads it.
+
+	{ "aucmd", "InsertEnter" }	an autocommand event, optionally with a
+					pattern, like "User Foo"
+	{ "ft", "markdown" }		a filetype
+	{ "cmd", "Glance" }		a user command, which exists from the start
+					and is run after loading
+	{ "onload", "nvim-dap" }	another module was loaded
+
+The second item can be a list. Only a string will do in most cases: it's an
+autocommand event if there is one called that, otherwise a module, and otherwise
+a command. `:Cryo` shows them as "FileType markdown", ":Glance" and "after
+mfussenegger/nvim-dap".
+
+A module also gets the autocommand event it was loaded on: once it's loaded, the
+autocommands it added for that event are run. So a formatter can be loaded on
+"BufWritePre" and still format that write. This doesn't include autocommands
+added later, for example in |vim.schedule()|, nor what is in |v:event|.
+
+------------------------------------------------------------------------------
+VERSIONS						*cryo-versions*
+
+Plugins follow the default branch of their repository, unless one of these is
+set. If there are several, the first of them is used.
+
+	commit		a commit, as a hash
+	tag		a tag, like "v1.2.0"
+	version		the latest tag in a range, like "1.x" or "^1.2", see
+			|vim.version.range()|
+	branch		a branch
+
+`pin = true` leaves a plugin at whatever is installed: it's neither checked nor
+updated.
+
+Changing one of these does nothing to an installed plugin by itself. Restart,
+then use `:Cryo update {name}` or the updates tab. That also works to go back to
+an older version: updates write the commit they replaced to the log of `:Cryo`.
+
+------------------------------------------------------------------------------
+BUILDS							*cryo-builds*
+
+`build` is a step to run after a plugin was installed or updated, or a list of
+them, run in order until one fails. A step is one of >lua
+
+	build = "make", -- a shell command, run in the plugin's folder
+	build = ":TSUpdate", -- a command
+	build = function(plugin) vim.print(plugin.name, plugin.path) end,
+<
+The last two load the plugin first. When it was just installed, shell commands
+before those are waited for, so that `setup()` can use what they made.
+
+Failed and interrupted builds are reported by the health tab, also after a
+restart. `:Cryo build` tries them again.
+
+------------------------------------------------------------------------------
+MERGING							*cryo-merging*
+
+The same module can be mentioned in several places, for example as a dependency
+of two others, each with their own `opts`. All mentions are merged. For options,
+these win over the ones before them:
+
+	1. `default_opts` of a cryo module
+	2. `opts` wherever the module is mentioned
+	3. options under its name at the top level
+
+It's best not to set the same option in two mentions, as they have no order. The
+health tab of `:Cryo` reports those, and the modules tab shows where each value
+comes from.
+
+------------------------------------------------------------------------------
+LOADING							*cryo-loading*
+
+At startup, modules that are missing are installed, and then loaded with
+everything they depend on: |:packadd|, then `setup()`. An error in one doesn't
+stop the others, except for modules that have it in their `dependencies`: those
+are blocked, and are loaded once it works. The error is shown in the log tab of
+`:Cryo`, where it can be retried.
+
+Not loaded right away are modules with `events`, and those that are only nested
+in others. As a dependency is loaded together with what needs it, its events have
+no effect. Put it under `submodules` if it can wait.
+
+If modules depend on each other in a circle there's a warning, and one of them is
+loaded too early.
+
+==============================================================================
+3. CRYO MODULES						*cryo-cryomodules*
+
+A Lua module in the config can describe itself, with any of these fields: >lua
+
+	---@type Cryo.Module
+	local M = {}
+
+	M.default_opts = { greeting = "hello" }
+	M.dependencies = { "nvim-lua/plenary.nvim" }
+
+	function M.setup(opts)
+		vim.notify(opts.greeting)
+	end
+
+	return M
+<
+`dependencies`, `dependors`, `submodules`, `events`, `executables` and `lazy` are
+the same as in |cryo-module-fields|. There is also
+
+	name		Another name for it.
+	health		function(add, opts), called by the health tab of `:Cryo`.
+			Report problems with `add({ level = "warn", title = "",
+			detail = "" })`. Levels are "error", "warn" and "info".
+	confmerge	function(a, b) returning both options merged, for when
+			lists should be joined and not replaced. May modify `a`.
+
+==============================================================================
+4. LUA FUNCTIONS					*cryo-lua*
+
+require("cryo").setup({config})					*cryo.setup()*
+	Installs what's missing and loads the modules, see |cryo-setup|. Call it
+	once. {config} is a table, or the name of a Lua module returning it.
+
+require("cryo").load({names})					*cryo.load()*
+	Loads modules and what they need, by name or path. {names} is a string
+	or a list.
+
+require("cryo").is_loaded({name})				*cryo.is_loaded()*
+	Whether a module is loaded.
+
+==============================================================================
+5. AUTOCOMMANDS						*cryo-events*
+
+These |User| autocommands can be used by any plugin:
+
+	CryoLoadPre	before a module is loaded: `data.path`, `data.name`
+	CryoLoad	after it: also `data.error` if it failed, or
+			`data.blocked`, a path, if it wasn't tried because that
+			module failed
+	CryoStarted	all startup modules were loaded
+
+==============================================================================
+6. FILES						*cryo-files*
+
+Plugins are where |vim.pack| puts them, and their versions are in its lockfile,
+`nvim-pack-lock.json` in the config folder.
+
+These are kept in the `cryo` folder of `stdpath("state")`, and can be deleted:
+
+	log.jsonl	the log, also of earlier sessions
+	startups.json	how long the last 50 startups took
+	builds.json	builds that failed or were interrupted
+	bisect.json	the state of |:Cryo-bisect|
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

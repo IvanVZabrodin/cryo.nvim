@@ -1,0 +1,336 @@
+-- Merges all module specs, from the config and from the modules themselves, into
+-- one flat table of modules
+local M = {}
+
+local log = require("cryo.log")
+local spec_of = require("cryo.spec")
+
+local function merge(a, b) return vim.tbl_deep_extend("force", a, b) end
+
+---A module may be mentioned in several places, so its spec is put together in steps:
+---
+--- 1. `collect_names` finds the paths and names of all modules, following nested
+---    specs. `require_all` requires those that are cryo modules, as they can
+---    have specs of their own, and repeats this until nothing new turns up.
+--- 2. `register` merges every mention of a module in a spec.
+--- 3. `register_cryomod` adds what cryo modules say about themselves.
+--- 4. `finish` replaces names with paths, and fills in what's still undecided.
+---@param specs Cryo.Specs
+---@param origin Cryo.OptionSource? where `specs` are written
+---@return table<string, Cryo.LoadedModule> modules by path
+---@return string[] remotes paths of the modules that have to be installed
+---@return table<string, string> names to be used with `resolve`
+function M.parse(specs, origin)
+	origin = origin or { by = "the config" }
+	local modules = {} ---@type table<string, Cryo.LoadedModule>
+	---what's only needed until `finish`, by path
+	local drafts = {} ---@type table<string, { named: boolean, dependencies: Cryo.Specs, dependors: Cryo.Specs, submodules: Cryo.Specs }>
+	local names = {} ---@type table<string, string> names to paths, or to other names
+	local mentioned = {} ---@type table<string, string> like names, without those that were derived from a path
+	---what's needed to require a module, by path
+	local hints = {} ---@type table<string, { cryo: boolean?, modnames: string?, disabled: boolean?, pin: boolean?, version: table<string, any> }>
+	---the cryo modules, by path, or false for those that couldn't be required
+	local cryomods = {} ---@type table<string, { name: string, mod: Cryo.Module } | false>
+	local errors = {} ---@type table<string, string> why they couldn't be, by path
+	local times = {} ---@type table<string, integer> how long requiring them took, by path
+
+	local function collect_names(list)
+		for name, spec in pairs(list) do
+			spec = spec_of.normalize(spec)
+			local path = spec_of.path(spec)
+			if not path then
+				vim.notify("missing path for module: " .. vim.inspect(spec), vim.log.levels.ERROR)
+				goto continue
+			end
+
+			if type(name) == "string" then
+				names[name] = path
+				mentioned[name] = path
+				-- if this was taken for a path before, it's now known to be a name
+				cryomods[name] = cryomods[name] or nil
+			end
+			if spec_of.simple_name(path) ~= path then
+				names[spec_of.simple_name(path)] = path
+			end
+			mentioned[path] = path
+
+			local hint = hints[path] or { version = {} }
+			hints[path] = hint
+			if hint.cryo == nil then
+				hint.cryo = spec.cryo
+			end
+			hint.modnames = hint.modnames or spec.modname
+			hint.pin = hint.pin or spec.pin
+			for _, field in ipairs(spec_of.VERSION_FIELDS) do
+				local value = spec[field]
+				if value == nil and field == "branch" and type(spec.path) == "table" then
+					value = spec.path.branch
+				end
+				local before = hint.version[field]
+				if value ~= nil and before ~= nil and tostring(before) ~= tostring(value) then
+					vim.notify(
+						("%s is given two values for `%s`: %s and %s"):format(path, field, before, value),
+						vim.log.levels.WARN
+					)
+				elseif value ~= nil then
+					hint.version[field] = value
+				end
+			end
+
+			if spec_of.is_enabled(spec) then
+				spec_of.each_nested(spec, collect_names)
+			else
+				hint.disabled = true
+			end
+			::continue::
+		end
+	end
+
+	local tried = {}
+	local function require_cryomod(name)
+		local path = spec_of.resolve(name, names)
+		if tried[path] then
+			return
+		end
+		tried[path] = true
+
+		local hint = hints[path] or {}
+		local remote = spec_of.is_remote(path)
+		if hint.disabled or hint.cryo == false or (remote and hint.cryo ~= true) then
+			return
+		end
+
+		local modnames = hint.modnames or (remote and spec_of.likely_modnames(path) or path)
+		if remote then
+			vim.pack.add({ spec_of.pack_spec(path, (spec_of.version(hint.version or {}))) }, { load = false })
+		end
+
+		local start = vim.uv.hrtime()
+		local ok, mod, found, err = spec_of.attempt_load(modnames)
+		times[path] = vim.uv.hrtime() - start
+		if ok and type(mod) ~= "table" then
+			ok, err = false, "expected the module to return a table, got " .. type(mod)
+		end
+		if not ok then
+			cryomods[path] = false
+			errors[path] = err or "module not found"
+			return
+		end
+		cryomods[path] = { name = found, mod = mod }
+
+		if mod.name then
+			names[mod.name] = path
+		end
+		spec_of.each_nested(mod, collect_names)
+	end
+
+	local function require_all()
+		repeat
+			local before = vim.tbl_count(tried)
+			-- a copy, as requiring one can add others
+			for _, name in ipairs(vim.tbl_keys(mentioned)) do
+				require_cryomod(name)
+			end
+		until before == vim.tbl_count(tried)
+	end
+
+	---@param path string
+	---@param fields table
+	---@return Cryo.LoadedModule
+	local function ensure(path, fields)
+		if not modules[path] then
+			modules[path] = vim.tbl_extend("error", {
+				path = path,
+				enabled = true,
+				priority = 0,
+				opts = {},
+				events = {},
+				executables = {},
+				refs = {},
+				sources = {},
+				only_nested = true,
+			}, fields)
+			drafts[path] = { named = false, dependencies = {}, dependors = {}, submodules = {} }
+		end
+		return modules[path]
+	end
+
+	local register
+
+	---Adds what a spec, or a cryo module itself, says a module needs
+	---@param m Cryo.LoadedModule
+	---@param spec Cryo.Spec | Cryo.Module
+	---@param file string Lua module this is written in
+	local function add_nested(m, spec, file)
+		local draft = drafts[m.path]
+		vim.list_extend(draft.dependencies, spec.dependencies or {})
+		vim.list_extend(draft.dependors, spec.dependors or {})
+		vim.list_extend(draft.submodules, spec.submodules or {})
+		vim.list_extend(m.events, spec.events or {})
+		vim.list_extend(m.executables, spec.executables or {})
+		spec_of.each_nested(spec, function(list) register(list, { by = m.path, file = file }) end)
+	end
+
+	---@param owner Cryo.OptionSource? the module the specs are nested in, nil at the top level
+	function register(list, owner)
+		for name, spec in pairs(list) do
+			spec = spec_of.normalize(spec)
+			local written_path = spec_of.path(spec)
+			if not written_path then
+				goto continue -- already reported by collect_names
+			end
+			local path = spec_of.resolve(written_path, names)
+			local named = type(name) == "string"
+			local cryomod = cryomods[path] or nil
+
+			local m = ensure(path, {
+				name = named and name or spec_of.simple_name(path),
+				modnames = cryomod and cryomod.name or nil,
+				forgive = spec.forgive,
+			})
+			if named and not drafts[path].named then
+				m.name = name
+				drafts[path].named = true
+			end
+
+			if not owner then
+				m.only_nested = false
+			end
+			local source = owner or origin
+			table.insert(m.sources, { by = source.by, file = source.file, opts = spec.opts })
+
+			if spec.forgive ~= true then
+				m.forgive = false
+			end
+			m.priority = math.max(m.priority, spec.priority or 0)
+			m.opts = (cryomod and cryomod.mod.confmerge or merge)(m.opts, spec.opts or {})
+			m.modnames = m.modnames or spec.modname
+			-- `false` says something too, but a function says more
+			if spec.setup ~= nil and not m.setup then
+				m.setup = spec.setup
+			end
+			m.build = m.build or spec.build
+			if m.lazy == nil then
+				m.lazy = spec.lazy
+			end
+			for _, ref in ipairs({
+				named and name or spec_of.simple_name(path),
+				path,
+				spec_of.simple_name(path),
+				written_path,
+			}) do
+				m.refs[ref] = true
+			end
+
+			-- what a disabled module needs shouldn't be installed for it
+			if spec_of.is_enabled(spec) then
+				add_nested(m, spec, source.file)
+			else
+				m.enabled = false
+			end
+			::continue::
+		end
+	end
+
+	---@param path string
+	---@param name string what it was required as
+	---@param mod Cryo.Module
+	local function register_cryomod(path, name, mod)
+		local m = ensure(path, { name = mod.name or spec_of.simple_name(path), modnames = name })
+		m.module = name
+		m.default_opts = mod.default_opts
+		if mod.default_opts then
+			table.insert(m.sources, 1, { by = "default", file = name, opts = mod.default_opts })
+		end
+		if m.lazy == nil then
+			m.lazy = mod.lazy
+		end
+		-- copied, as a confmerge may modify its first argument
+		m.opts = (mod.confmerge or merge)(vim.deepcopy(mod.default_opts or {}), m.opts)
+		m.refs[path] = true
+		m.refs[spec_of.simple_name(path)] = true
+		add_nested(m, mod, name)
+	end
+
+	local function resolve_list(list)
+		local res = {}
+		for _, spec in pairs(list) do
+			local path = spec_of.path(spec_of.normalize(spec))
+			if path then
+				table.insert(res, spec_of.resolve(path, names))
+			end
+		end
+		return res
+	end
+
+	---@param path string
+	---@param m Cryo.LoadedModule
+	local function finish(path, m)
+		if cryomods[path] == false and m.forgive ~= true then
+			vim.notify(
+				("Could not load cryo module at %s. If this can be ignored, set the `forgive` property for all references of it.\n%s"):format(
+					path,
+					errors[path]
+				),
+				vim.log.levels.ERROR
+			)
+			m.enabled = false
+			m.error = errors[path]
+			log.add("could not load: " .. errors[path], path, vim.log.levels.ERROR)
+		end
+
+		if m.enabled then
+			m.modnames = m.modnames or spec_of.likely_modnames(path)
+		end
+		local hint = hints[path] or {}
+		local version, label, err = spec_of.version(hint.version or {})
+		if err then
+			vim.notify(("%s: %s"):format(path, err), vim.log.levels.ERROR)
+		end
+		m.version, m.follows, m.pin = version, label, hint.pin
+		-- a branch moves on by itself, while these are only changed by the user
+		m.fixed = label ~= nil and not vim.startswith(label, "branch ")
+		m.dependencies = resolve_list(drafts[path].dependencies)
+		m.dependors = resolve_list(drafts[path].dependors)
+		m.submodules = resolve_list(drafts[path].submodules)
+
+		local events = {}
+		for _, event in ipairs(m.events) do
+			local normalized = spec_of.normalize_event(event, names, modules)
+			if normalized then
+				vim.list_extend(events, normalized)
+			else
+				vim.notify(("invalid event for module %s: %s"):format(m.name, vim.inspect(event)), vim.log.levels.WARN)
+			end
+		end
+		m.events = events
+
+		-- an explicit `lazy = false` wins over both of these
+		if m.lazy == nil then
+			m.lazy = m.only_nested or next(m.events) ~= nil
+		end
+		m.confmerge = cryomods[path] and cryomods[path].mod.confmerge or merge
+		m.loaded = false
+		m.stats = { find = times[path] or 0, packadd = 0, setup = 0 }
+	end
+
+	collect_names(specs)
+	require_all()
+	register(specs)
+	for path, cryomod in pairs(cryomods) do
+		if cryomod then
+			register_cryomod(path, cryomod.name, cryomod.mod)
+		end
+	end
+
+	local remotes = {}
+	for path, m in pairs(modules) do
+		finish(path, m)
+		if spec_of.is_remote(path) and m.enabled then
+			table.insert(remotes, path)
+		end
+	end
+	return modules, remotes, names
+end
+
+return M

@@ -1,0 +1,103 @@
+*cryo-manager.txt*	The `:Cryo` window and commands of cryo.nvim
+
+==============================================================================
+CONTENTS						*cryo-manager*
+
+	1. Commands			|cryo-commands|
+	2. Tabs				|cryo-tabs|
+	3. Finding a problem		|cryo-bisect|
+
+How it looks can be changed, see |cryo-settings|. Modules are described in
+|cryo-modules|.
+
+==============================================================================
+1. COMMANDS						*cryo-commands*
+
+							*:Cryo*
+:Cryo [{tab}]		Open the manager, optionally at one of the
+			|cryo-tabs|.
+
+:Cryo load {module} ..	Load modules, by name or path.
+:Cryo emit {event} ..	Load the modules that wait for an event, without the
+			event happening. A user event is `User Name`.
+:Cryo check [{name}..]	Look for updates, without changing anything.
+:Cryo update [{name}..]	Look for updates and apply them right away.
+:Cryo restore [{name}..]
+			Go to the versions in `nvim-pack-lock.json`, for example
+			after copying it from another computer and restarting.
+:Cryo clean		Delete plugins nothing uses, after asking. Those added with
+			|vim.pack.add()| elsewhere in the config are kept.
+:Cryo build [{name}..]	Build plugins again, or those whose build failed. See
+			|cryo-builds|.
+:Cryo bisect		Find the module causing a problem, see
+			|cryo-bisect|.
+:Cryo debug		Print everything known about all modules.
+
+Everywhere in the window:
+
+	1-7  ]  [	go to a tab
+	/		filter by name, <Esc> clears it
+	<Tab>		move between the list and the details
+	?		show the keys of this tab
+	R		refresh
+	q  <Esc>	close
+
+The mouse works too: click tabs, state filters, key hints and names, and
+double click for what <CR> does.
+
+==============================================================================
+2. TABS							*cryo-tabs*
+
+modules		Every module, its state, and why it was or wasn't loaded.
+		`l` loads it, after showing what else that brings in. `f`
+		filters by state, and <CR> goes to where it's configured. The
+		details list its options, and where each comes from.
+
+tree		What needs what, as a diagram. `r` turns it around, <CR> folds,
+		`z` zooms into one module and `u` goes back. Something needed
+		in several places is drawn in full once, and marked with ↑
+		elsewhere. ∞ marks circular dependencies.
+
+profile		Time spent finding, adding and setting up each module, without
+		that of the modules it loaded itself. The number beside it is
+		the difference from its median in the last 50 startups, if that
+		is more than 25% and 1ms. `s` changes the order, and `v` shows
+		when each module was loaded instead. What got slower over the
+		last three startups is counted at the top.
+
+events		`e` loads the modules waiting for an event, and nothing else
+		notices. `F` triggers the real event in the window behind the
+		manager, so everything listening to it reacts.
+
+log		What was loaded and what went wrong. <CR> goes to the line an
+		error came from, `l` tries again. `p` shows earlier sessions.
+
+updates		`c` downloads what's new without changing anything, then shows
+		the commits. `u` updates one plugin and `U` all of them, to
+		exactly what is shown. <Space> selects plugins, for `u` to
+		update only those. `d` shows the changes and `o` opens them in
+		the browser; after <Tab> they do so for a single commit. `b`
+		builds a plugin again, `X` deletes one nothing uses.
+
+health		Likely mistakes: failed and blocked modules, options that are
+		misspelt or set twice, mappings with the same keys, missing
+		programs, failed builds, slower startups. Also available as
+		`:checkhealth cryo`.
+
+==============================================================================
+3. FINDING A PROBLEM				*cryo-bisect* *:Cryo-bisect*
+
+`CRYO_SAFE=1 nvim` loads no modules at all.
+
+`:Cryo bisect` finds the module causing a problem. It turns off half of those it
+could be, and what needs them, at the next start. Restart, see whether the
+problem is still there, and answer with
+
+	:Cryo bisect good	the problem is gone
+	:Cryo bisect bad	it's still there
+
+until it names the module. `:Cryo bisect` repeats what to do, and
+`:Cryo bisect stop` ends it early. Nothing in your config is changed. If Neovim
+becomes unusable meanwhile, answer in safe mode with `:Cryo bisect stop`.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

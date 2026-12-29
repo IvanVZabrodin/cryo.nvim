@@ -1,0 +1,115 @@
+---@meta
+-- What can be given to `require("cryo").setup()`, and what a cryo module can contain.
+-- See `:help cryo`.
+
+---@class Cryo.Path
+---@field branch string?
+---@field [1] string
+
+---@alias Cryo.EventType
+---| "aucmd" # An autocommand, optionally with a pattern
+---| "cmd" # A user command
+---| "onload" # After another module has loaded
+---| "ft" # A filetype
+---A plain string is an autocommand event if there is one, else a module, else a command
+---@alias Cryo.Event string | { [1]: Cryo.EventType, [2]: string | string[] }
+
+---@class Cryo.Spec
+---@field [1] string? Short for `path`
+---@field enabled boolean?
+---@field path (string | Cryo.Path)?
+---@field branch string? The git branch to install from
+---@field tag string? The git tag to stay at
+---@field commit string? The commit to stay at
+---@field version (string | vim.VersionRange)? The versions to stay within, like "1.x"
+---@field pin boolean? Whether to leave it as it is when updating
+---@field build (Cryo.BuildStep | Cryo.BuildStep[])? What to run after installing or updating it
+---@field executables (string | string[])[]? Programs it needs; in a nested list, any of them will do
+---@field opts table?
+---@field setup (Cryo.Setup | false)? Called in place of the plugin's own; false to call nothing
+---@field modname string? What to `require`, if it isn't the plugin's name
+---@field dependencies Cryo.Specs?
+---@field dependors Cryo.Specs?
+---@field submodules Cryo.Specs?
+---@field priority integer?
+---@field forgive boolean?
+---@field lazy boolean?
+---@field events Cryo.Event[]?
+---@field cryo boolean? Whether the module can be loaded as a cryo module (or must be just a normal one)
+
+---@alias Cryo.Specs table<string | number, Cryo.Spec | string>
+
+---@class Cryo.Config
+---@field modules Cryo.Specs?
+---@field cryo Cryo.Settings? Settings of `:Cryo`
+---@field [string] table? Options of the module with that name
+
+---@class Cryo.Settings
+---@field border string?
+---@field width number? Share of the editor
+---@field height number? Share of the editor
+---@field animate boolean?
+---@field mouse boolean?
+---@field startup_view ("install" | "always" | "never")? When to show progress at startup
+
+---@alias Cryo.Setup fun(opts: table): nil
+
+---@class Cryo.Module
+---@field confmerge (fun(a: table, b: table): table)? The function used to merge two configs - default is `vim.tbl_deep_extend('force', a, b)`
+---@field dependencies Cryo.Specs? The modules that need to be loaded in order to load this one
+---@field dependors Cryo.Specs? The modules that should be loaded after this one
+---@field setup Cryo.Setup?
+---@field submodules Cryo.Specs?
+---@field default_opts table?
+---@field events Cryo.Event[]?
+---@field lazy boolean?
+---@field name string? Another name for the module
+---@field executables (string | string[])[]? Programs it needs; in a nested list, any of them will do
+---@field health (fun(add: fun(problem: Cryo.Problem), opts: table))? Reports problems to the health tab of `:Cryo`
+---@field [any] any
+
+---Where some of the options of a module come from
+---@class Cryo.OptionSource
+---@field by string "default", the file with the options, or the path of a module
+---@field file string? Lua module it is written in, or the path of a file
+---@field top boolean? Whether they are under the module's name at the top level of the options
+---@field opts table?
+
+---A module as the package manager knows it, after merging everything said about it
+---@class Cryo.LoadedModule
+---@field path string
+---@field name string
+---@field enabled boolean
+---@field lazy boolean? Whether it isn't loaded at startup
+---@field only_nested boolean Whether only other modules mention it
+---@field priority integer
+---@field version (string | vim.VersionRange)? For vim.pack
+---@field follows string? How to call that version, nil for the default branch
+---@field fixed boolean Whether that version only changes when the user changes it
+---@field pin boolean?
+---@field build (Cryo.BuildStep | Cryo.BuildStep[])?
+---@field executables (string | string[])[]
+---@field excluded ("bisect" | "safe mode")? What turned it off, if that wasn't the user
+---@field blocked string? Path of the failed module that kept this one from loading
+---@field forgive boolean?
+---@field setup (Cryo.Setup | false)?
+---@field modnames (string | string[])? What it might be required as
+---@field module string? What it was required as, if it's a cryo module
+---@field dependencies string[] paths
+---@field dependors string[] paths
+---@field submodules string[] paths
+---@field events string[] As `"Event pattern"`, `":Command"` or `"after path"`
+---@field refs table<string, boolean> Everything it's called somewhere
+---@field confmerge fun(a: table, b: table): table
+---@field default_opts table?
+---@field opts table Merged from everywhere but the top level of the options
+---@field final_opts table? What it was set up with
+---@field sources Cryo.OptionSource[]
+---@field stats { find: integer, packadd: integer, setup: integer } nanoseconds
+---@field loaded boolean
+---@field at_startup boolean?
+---@field began integer? Nanoseconds between the start of startup and loading this
+---@field took integer? Nanoseconds it took, with the modules it loaded itself
+---@field reason Cryo.LoadReason?
+---@field order integer? How many modules were loaded before it, plus one
+---@field error string?

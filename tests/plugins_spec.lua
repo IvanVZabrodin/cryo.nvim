@@ -1,0 +1,144 @@
+local S = dofile(vim.fs.dirname(vim.fs.abspath(arg[0])) .. "/sandbox.lua")
+local OPTIONS, write, box, config, read, git, commit, lua, keys, start, pane, has, hasnt, open, on =
+	S.OPTIONS,
+	S.write,
+	S.box,
+	S.config,
+	S.read,
+	S.git,
+	S.commit,
+	S.lua,
+	S.keys,
+	S.start,
+	S.pane,
+	S.has,
+	S.hasnt,
+	S.open,
+	S.on
+
+start()
+
+test("modules: states, filters and details", function()
+	open("modules")
+	has("needed by alpha", pane())
+	has("waits for InsertEnter", pane())
+	keys("/slee")
+	hasnt("alpha", pane())
+	has("sleepy", pane())
+	keys("<CR>")
+	has("acme/sleepy", pane("detail"))
+	keys("/<Esc>")
+	has("alpha", pane())
+	keys("fff") -- loaded, waiting, failed
+	has("broken", pane())
+	hasnt("alpha", pane())
+	keys("fff") -- blocked, disabled, all
+end)
+
+test("modules: loading shows what it pulls in", function()
+	open("modules")
+	on("sleepy")
+	keys("l")
+	eq(vim.NIL, lua("return _G.got.sleepy"))
+	keys("y")
+	eq({}, lua("return _G.got.sleepy"))
+	has("by hand", pane())
+	keys("q")
+end)
+
+test("modules: a failed one can be retried", function()
+	open("log")
+	on("oh no")
+	has("broken.lua:3", pane("detail"))
+	lua("package.loaded.broken.setup = function() _G.fixed = true end")
+	keys("l")
+	eq(true, lua("return _G.fixed"))
+	open("log")
+	on("oh no")
+	keys("<CR>")
+	has("broken/lua/broken.lua", lua("return vim.api.nvim_buf_get_name(0)"))
+	eq(3, lua("return vim.fn.line('.')"))
+end)
+
+test("events: emitting only loads, firing reaches everything", function()
+	start()
+	lua("vim.api.nvim_create_autocmd('InsertEnter', { callback = function() _G.fired = (_G.fired or 0) + 1 end })")
+	open("events")
+	on("InsertEnter")
+	has("pillow", pane("detail"))
+	keys("e")
+	eq({}, lua("return _G.got.sleepy"))
+	eq(vim.NIL, lua("return _G.fired"))
+	keys("F")
+	eq(vim.NIL, lua("return _G.fired"))
+	keys("y")
+	eq(1, lua("return _G.fired"))
+end)
+
+test("updates: checking, updating and removing", function()
+	commit("alpha", "feat!: second", "return { setup = function() _G.second = true end }\n")
+	local head = git(box .. "/remotes/acme/alpha", "rev-parse", "HEAD")
+	local plugin = box .. "/data/nvim/site/pack/core/opt/alpha"
+	local installed = git(plugin, "rev-parse", "HEAD")
+	write(config .. "/lua/options.lua", OPTIONS:format("")) -- no longer uses extra
+
+	start()
+	open("updates")
+	keys("c")
+	assert(vim.wait(15000, function() return lua("return require('cryo.manager.pack').checking()") == 0 end, 30))
+	vim.wait(50)
+	has("1 new commit", pane())
+	on("alpha")
+	has("feat!: second", pane("detail"))
+	eq(installed, git(plugin, "rev-parse", "HEAD"))
+	keys("U")
+	keys("y")
+	vim.wait(500)
+	eq(head, git(plugin, "rev-parse", "HEAD"))
+	has(head, read(config .. "/nvim-pack-lock.json"))
+	hasnt("1 new commit", pane())
+
+	-- used ones are kept
+	on("base")
+	keys("X")
+	has("base uses this", lua("return table.concat(_G.notes)"))
+	eq(1, vim.fn.isdirectory(box .. "/data/nvim/site/pack/core/opt/base"))
+	on("extra")
+	keys("X")
+	keys("y")
+	eq(0, vim.fn.isdirectory(box .. "/data/nvim/site/pack/core/opt/extra"))
+	hasnt("extra", pane())
+
+	start()
+	eq(true, lua("return _G.second"))
+end)
+
+test("updates: an unreachable remote is reported", function()
+	vim.uv.fs_rename(box .. "/remotes/acme/base", box .. "/remotes/acme/gone")
+	open("updates")
+	keys("c")
+	assert(vim.wait(15000, function() return lua("return require('cryo.manager.pack').checking()") == 0 end, 30))
+	eq("error", lua("return require('cryo.manager.pack').states.base.status"))
+	vim.uv.fs_rename(box .. "/remotes/acme/gone", box .. "/remotes/acme/base")
+end)
+
+test("updates: a plugin added by something else is used", function()
+	-- like cryo itself, which init.lua adds with vim.pack
+	commit("tool", "first")
+	local init = read(config .. "/init.lua")
+	write(config .. "/init.lua", 'vim.pack.add({ "https://github.com/acme/tool" }, { confirm = false })\n' .. init)
+	start()
+	open("updates")
+	on("tool")
+	has("vim.pack.add in your config", pane("detail"))
+	keys("X")
+	has("Your config uses this", lua("return table.concat(_G.notes)"))
+	keys("q")
+	lua("_G.notes = {}")
+	lua("vim.cmd('Cryo clean')")
+	has("every installed plugin is used", lua("return table.concat(_G.notes)"))
+	eq(1, vim.fn.isdirectory(S.plugin("tool")))
+	write(config .. "/init.lua", init)
+end)
+
+S.finish()

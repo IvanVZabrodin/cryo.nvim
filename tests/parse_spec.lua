@@ -1,0 +1,214 @@
+-- How module specs are merged, and in which order modules are loaded
+local parse = require("cryo.parse")
+local spec = require("cryo.spec")
+local Graph = require("cryo.graph")
+
+---Makes Lua modules available to `require`
+local function provide(modules)
+	for name, module in pairs(modules) do
+		package.loaded[name] = nil
+		package.preload[name] = function() return module end
+	end
+end
+
+---Runs `fn` and returns the notifications it caused
+local function notifications(fn)
+	local notify, messages = vim.notify, {}
+	vim.notify = function(message) table.insert(messages, message) end -- luacheck: ignore
+	local ok, err = pcall(fn)
+	vim.notify = notify -- luacheck: ignore
+	assert(ok, err)
+	return messages
+end
+
+test("a module mentioned twice gets the options of both", function()
+	local mods = parse.parse({
+		one = { "acme/one.nvim", opts = { a = 1, sub = { x = 1 } } },
+		two = { "acme/two", dependencies = { { "one", opts = { b = 2, sub = { y = 2 } } } } },
+	})
+	eq({ a = 1, b = 2, sub = { x = 1, y = 2 } }, mods["acme/one.nvim"].opts)
+	eq({ "acme/one.nvim" }, mods["acme/two"].dependencies)
+end)
+
+test("a plugin is also known without its user and .nvim", function()
+	local mods, _, names = parse.parse({ { "acme/thing.nvim" } })
+	eq("thing", mods["acme/thing.nvim"].name)
+	eq("acme/thing.nvim", spec.resolve("thing", names))
+	eq({ "thing", "thing.nvim" }, mods["acme/thing.nvim"].modnames)
+end)
+
+test("what one mention says isn't undone by another", function()
+	for _, order in ipairs({ { 1, 2 }, { 2, 1 } }) do
+		local mentions = {
+			{ "acme/one", setup = false, modname = "uno" },
+			{ "acme/two", dependencies = { "acme/one" } },
+		}
+		local one = parse.parse({ mentions[order[1]], mentions[order[2]] })["acme/one"]
+		eq({ false, "uno" }, { one.setup, one.modnames })
+	end
+	local setup = function() end
+	local mods = parse.parse({
+		{ "acme/one", setup = false },
+		{ "acme/two", dependencies = { { "acme/one", setup = setup } } },
+	})
+	eq(setup, mods["acme/one"].setup)
+end)
+
+test("names that lead to each other end somewhere", function()
+	eq("here", spec.resolve("here", { here = "here" }))
+	eq("a", spec.resolve("a", { a = "b", b = "a" }))
+end)
+
+test("what is only nested or waits for events is lazy", function()
+	local mods = parse.parse({
+		{ "acme/top", dependencies = { "acme/nested" } },
+		{ "acme/waits", events = { "InsertEnter" } },
+		{ "acme/eager", events = { "InsertEnter" }, lazy = false },
+	})
+	eq(false, mods["acme/top"].lazy)
+	eq(true, mods["acme/nested"].lazy)
+	eq(true, mods["acme/waits"].lazy)
+	eq(false, mods["acme/eager"].lazy)
+end)
+
+test("a disabled module and its dependencies aren't installed", function()
+	local mods, remotes = parse.parse({ { "acme/off", enabled = false, dependencies = { "acme/dep" } } })
+	eq(false, mods["acme/off"].enabled)
+	eq(nil, mods["acme/dep"])
+	eq({}, remotes)
+end)
+
+test("a branch can be given in both ways", function()
+	local mods = parse.parse({
+		{ "acme/one", branch = "dev" },
+		{ path = { "acme/two", branch = "next" } },
+	})
+	eq("dev", mods["acme/one"].version)
+	eq("next", mods["acme/two"].version)
+	eq({ src = "https://github.com/acme/one", version = "dev" }, spec.pack_spec("acme/one", "dev"))
+end)
+
+test("a cryo module brings its defaults, dependencies and confmerge", function()
+	provide({
+		["my.mod"] = {
+			default_opts = { list = { 1 } },
+			dependencies = { "my.dep" },
+			confmerge = function(a, b) return { list = vim.list_extend(a.list or {}, b.list or {}) } end,
+		},
+		["my.dep"] = {},
+	})
+	local mods = parse.parse({ mine = { "my.mod", opts = { list = { 2 } } } }, { by = "init.lua" })
+	eq({ list = { 1, 2 } }, mods["my.mod"].opts)
+	eq({ "my.dep" }, mods["my.mod"].dependencies)
+	eq(true, mods["my.dep"].lazy)
+	eq({ "default", "init.lua" }, vim.tbl_map(function(s) return s.by end, mods["my.mod"].sources))
+end)
+
+test("a missing module is reported, unless it's forgiven", function()
+	local mods
+	local messages = notifications(
+		function() mods = parse.parse({ { "no.such" }, { "not.there", forgive = true } }) end
+	)
+	eq(1, #messages)
+	assert(messages[1]:find("no.such", 1, true), messages[1])
+	eq("module not found", mods["no.such"].error)
+	eq(nil, mods["not.there"].error)
+end)
+
+test("a spec without a path is reported", function()
+	local messages = notifications(function() parse.parse({ { opts = {} } }) end)
+	assert(#messages == 1 and messages[1]:find("missing path", 1, true), vim.inspect(messages))
+end)
+
+test("dependencies are loaded first, then by priority", function()
+	local graph = Graph.new()
+	graph:add_node("app", { "lib" }, {}, 0)
+	graph:add_node("lib", {}, { "plugin" }, 0)
+	graph:add_node("theme", {}, {}, 100)
+	eq("theme", graph:filter(true)[1])
+	eq({ "lib", "app" }, graph:filter({ "app" }))
+	eq({ "lib", "plugin" }, graph:filter({ "plugin" }))
+	eq({}, graph.cycles)
+end)
+
+test("a cycle is reported and everything in it still loads", function()
+	local graph = Graph.new()
+	graph:add_node("a", { "b" })
+	graph:add_node("b", { "a" })
+	graph:add_node("c", { "a" })
+	eq(3, #graph:filter(true))
+	eq(1, #graph.cycles)
+end)
+
+test("events are written in one way", function()
+	local mods
+	local messages = notifications(
+		function()
+			mods = parse.parse({
+				{ "acme/dap" },
+				{
+					"acme/waits",
+					events = {
+						"InsertEnter",
+						"User Foo",
+						"Glance",
+						"dap",
+						{ "ft", { "c", "cpp" } },
+						{ "cmd", "Run" },
+						{ "onload", "dap" },
+						{ "nope", "x" },
+					},
+				},
+			})
+		end
+	)
+	eq({
+		"InsertEnter",
+		"User Foo",
+		":Glance",
+		"after acme/dap",
+		"FileType c",
+		"FileType cpp",
+		":Run",
+		"after acme/dap",
+	}, mods["acme/waits"].events)
+	eq(1, #messages)
+end)
+
+test("a Lua module that isn't a cryo module isn't required early", function()
+	package.preload["plain"] = function() error("required") end
+	local mods = parse.parse({ { "plain", cryo = false } })
+	eq(true, mods["plain"].enabled)
+	eq({ "plain", "plain" }, mods["plain"].modnames)
+end)
+
+test("commands, filetypes and other modules load what waits for them", function()
+	local loader = require("cryo.loader")
+	local order = {}
+	local function waits(name, fields)
+		return vim.tbl_extend("error", { name, setup = function() table.insert(order, name) end }, fields)
+	end
+	provide({ ["t.cmd"] = {}, ["t.after"] = {}, ["t.ft"] = {} })
+	local specs = {
+		waits("t.cmd", { events = { "TestRun", "TestOther" } }),
+		waits("t.after", { events = { "t.cmd" } }),
+		waits("t.ft", { events = { { "ft", "testft" } } }),
+	}
+	local got
+	specs[1].setup = function()
+		table.insert(order, "t.cmd")
+		eq(0, vim.fn.exists(":TestRun"))
+		eq(0, vim.fn.exists(":TestOther"))
+		vim.api.nvim_create_user_command("TestRun", function(a) got = a end, { nargs = "?", bang = true, range = true })
+	end
+	loader.discover(specs)
+	loader.setup({})
+	eq({}, order)
+
+	vim.cmd("1TestRun! one two")
+	eq({ "t.cmd", "t.after" }, order)
+	eq({ "one two", true, 1 }, { got.args, got.bang, got.line1 })
+
+	vim.bo.filetype = "testft"
+	eq({ "t.cmd", "t.after", "t.ft" }, order)
+end)

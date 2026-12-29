@@ -1,0 +1,228 @@
+*cryo-ui.txt*	The UI library of cryo.nvim
+
+==============================================================================
+CONTENTS						*cryo-ui*
+
+	A first window			|cryo-ui-example|
+	Lines and spans			|cryo-ui-lines|
+	Windows and panes		|cryo-ui-window|
+	Layouts				|cryo-ui-layout|
+	Elements			|cryo-ui-elements|
+	Your own elements		|cryo-ui-custom|
+	Dialogs				|cryo-ui-dialogs|
+	Animations			|cryo-ui-animate|
+	Highlights			|cryo-ui-highlights|
+
+The library that the `:Cryo` window is made with. It can be used by other
+plugins, without |cryo.setup()|.
+
+Everything is in one module: >lua
+
+	local ui = require("cryo.ui")
+<
+------------------------------------------------------------------------------
+A FIRST WINDOW						*cryo-ui-example*
+>lua
+	local ui = require("cryo.ui")
+	local fruits = { "apple", "pear", "plum" }
+
+	local win
+	win = ui.Window.new({
+		size = { x = 40, y = 10 },
+		layout = { main = {} },
+		focus = "main",
+		keys = {
+			{ "q", function() win:close() end, desc = "close" },
+			{ "<CR>", function()
+				vim.notify("you picked " .. win.panes.main:current())
+			end },
+		},
+		panes = {
+			main = {
+				border = "rounded",
+				title = " Fruits ",
+				cursorline = true,
+				content = ui.List.new({
+					items = fruits,
+					line = function(fruit)
+						return { { " • ", "CryoUIOk" }, { fruit } }
+					end,
+				}),
+			},
+		},
+	})
+	win:open()
+<
+------------------------------------------------------------------------------
+LINES AND SPANS						*cryo-ui-lines*
+
+Everything drawn is a list of lines, and a line is a list of spans. A span is
+`{ text, highlight }`, and can also have
+
+	item	what the text stands for, given to callbacks
+	click	a function called when it's clicked
+
+and a line can have
+
+	hl	highlight for all of it
+	item	the item of spans without their own
+	id	a string; the cursor stays on the line with the same `id` when
+		the pane is redrawn, even if it moved
+
+`ui.line` has functions for working with them. Widths are in screen cells:
+
+	width({line})  str_width({text})
+	truncate({line}, {width})  str_truncate({text}, {width})
+	fit({line}, {width} [, "left"|"center"|"right"])	pads or cuts
+	wrap({text}, {width})		returns a list of strings
+
+------------------------------------------------------------------------------
+WINDOWS AND PANES					*cryo-ui-window*
+
+A window is a group of floating panes that open, move and close as one. It
+follows the size of the editor, and cleans up after itself however it's closed.
+
+ui.Window.new({opts})
+	layout		table<name, box>, see |cryo-ui-layout|
+	panes		table<name, pane options>
+	size		{ x, y }, default 80% of the editor
+	position	{ x, y } of the centre, default the editor's
+	focus		the pane to enter, or false to not take the focus
+	keys		{ { lhs, function, desc = , mode = } }, for all panes
+	zindex		default 40
+	mouse, animate	default true
+	parent		a window that closes this one with it
+	on_close, on_resize
+
+	Methods: `open()`, `close()`, `is_open()`, `resize()` (after changing
+	`layout`). `panes` has the panes by name, and `previous` is the window
+	that was current before.
+
+Pane options:
+	content		an element, a list of lines, or a function getting
+			{ width, height } and returning lines
+	border, title
+	focusable	default true. Others can still be clicked.
+	cursorline
+	z		higher ones are drawn on top
+	keys		as above, only in this pane
+	on_cursor	function(item, pane), when the cursor moves
+	on_click	function(item, pane, double)
+	input		{ prompt, text, on_change, on_submit } makes this a
+			one line text field
+
+Pane methods:
+	draw([{content}])	draws again; only lines that differ are touched
+	current()		the item under the cursor
+	select({id})		moves the cursor to a line
+	focus()
+	set_keys({keys})	replaces the keys of the last `set_keys()`
+	text(), set_text()	of a text field
+
+Typing in a pane doesn't trigger |InsertEnter| or |InsertLeave|, as that would
+load everything that waits for them.
+
+------------------------------------------------------------------------------
+LAYOUTS							*cryo-ui-layout*
+
+A box takes up to two of its start, end and size on each axis. With only a
+size it's centred, and with nothing it fills the window. >lua
+
+	local s = ui.scale
+	layout = {
+		side = {
+			anchor = { x1 = s.frac(1) },
+			size = { x = s.frac(0.3) },
+			margins = { left = 1 },
+		},
+		main = { anchor = { x1 = s.ref("side.left") } },
+	}
+<
+Lengths are numbers of cells, or
+
+	scale.frac(0.5)		a share of the window
+	scale.ref("box.edge")	an edge of another box: x0, y0, x1, y1, width,
+				height, or left, top, right, bottom, which are
+				outside its margins
+
+and can be added, subtracted and multiplied by numbers.
+
+`visible = false` hides a box, and its neighbours take the space. To change one
+later: >lua
+
+	win.layout:set("side", "size.x", s.frac(0.5))
+	win:resize()
+<
+------------------------------------------------------------------------------
+ELEMENTS						*cryo-ui-elements*
+
+ui.Text.new({ {text} | lines = , hl = , align = , wrap = })
+
+ui.List.new({ items = , line = function(item), id = function(item), empty = })
+	`empty` is shown when there are no items.
+
+ui.Table.new({ rows = , columns = , id = , empty = , gap = 2 })
+	A column has `cell`, a function(row, width) returning a string, span or
+	line, and optionally `title`, `align`, `max` (width) and `grow`, a share
+	of the space that's left.
+
+ui.Tabs.new({ tabs = { { id = , label = } }, active = , on_select = })
+
+ui.Tree.new({ root = , collapsed = {} })
+	A diagram. Nodes are { label = line, item = , key = , children = }, and
+	`collapsed` holds the keys of folded ones. The item under the cursor is
+	the node. Methods, all with the pane it's drawn in:
+	`move(pane, "up"|"down"|"parent"|"child")`, `toggle(pane)`,
+	`select(pane, function(node))`, and `highlight(pane)`, to be called from
+	`on_cursor`.
+
+ui.Flex.new({ direction = "row"|"column", gap = 0, items = })
+	Places elements beside or below each other. Items are
+	{ element, size = } or { element, grow = }, or as big as their content.
+
+ui.bar({ { value, highlight } .. }, {max}, {width})
+ui.sparkline({values}, {width} [, {highlight}])
+	These return a single line.
+
+------------------------------------------------------------------------------
+YOUR OWN ELEMENTS					*cryo-ui-custom*
+
+Anything with a `render` method will do: >lua
+
+	local Clock = {}
+	function Clock:render(ctx)
+		return { ui.line.fit({ { os.date("%H:%M") } }, ctx.width, "center") }
+	end
+<
+------------------------------------------------------------------------------
+DIALOGS							*cryo-ui-dialogs*
+
+ui.dialog.confirm({ title = , text = , choices = , parent = , border = })
+	Choices are { key, label, function }. <Esc> and `q` choose nothing.
+
+ui.dialog.edit({ title = , text = , on_submit = , lang = , hint = , oneline = })
+	`on_submit` gets the text. If it returns a string, that's shown and the
+	window stays open. `lang` is a treesitter language for highlighting.
+
+------------------------------------------------------------------------------
+ANIMATIONS						*cryo-ui-animate*
+
+ui.animate.run({ duration = 150, step = function(t), done = , easing = })
+	Calls `step` with a number going from 0 to 1, and returns a table with
+	`stop()`. If `ui.animate.enabled` is false it goes straight to 1.
+
+ui.animate.spinner()
+	The current character of a spinner. Redraw every 80ms to see it turn.
+
+------------------------------------------------------------------------------
+HIGHLIGHTS						*cryo-ui-highlights*
+
+These link to standard groups, so they follow any colorscheme, and can be set
+by one:
+
+	CryoUINormal CryoUIBorder CryoUITitle CryoUICursorLine CryoUIMuted
+	CryoUIHeading CryoUITab CryoUITabActive CryoUIKey CryoUIName CryoUIValue
+	CryoUIOk CryoUIInfo CryoUIWarn CryoUIError CryoUIBar1 CryoUIBar2
+	CryoUIBar3 CryoUITreeLine CryoUIMatch
+
+ vim:tw=78:ts=8:noet:ft=help:norl:
