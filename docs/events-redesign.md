@@ -80,7 +80,7 @@ Named fields replace guessing, and `events` only means autocommand events:
 
 ### Mappings through `keybinds`
 
-`keybinds` is a module of the [cryolite config](https://github.com/IvanVZabrodin/cryolite.nvim),
+`keybinds` is a module of the [cryolite config](https://github.com/IvanVZabrodin/NvimDot),
 and not a part of cryo. Keys are already written there, and shouldn't have to be repeated. A
 mapping gets a `load` field:
 

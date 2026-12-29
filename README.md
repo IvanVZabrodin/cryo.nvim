@@ -114,5 +114,5 @@ earlier sessions. `CRYO_SAFE=1 nvim` starts without any modules.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains the code and its tests.
 
-[cryolite.nvim](https://github.com/IvanVZabrodin/cryolite.nvim) is a whole config
+[NvimDot](https://github.com/IvanVZabrodin/NvimDot) is a whole config
 made with it.
