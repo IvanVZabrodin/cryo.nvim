@@ -161,17 +161,32 @@ single one or a list: >lua
 			one or more of "n" (the default), "v", "x", "s", "o",
 			"i", "c" and "t", and `desc` describes it.
 	ft		A filetype.
-	events		An autocommand event, optionally with a pattern.
+	events		An autocommand event, optionally with a pattern. For a
+			condition, see below.
 	after		Another module, once that was loaded. It doesn't load
 			that module, unlike `dependencies`.
 
 `:Cryo` shows them as ":Telescope", "keys <C-P> (i)", "FileType c", "User Foo" and
 "after mfussenegger/nvim-dap".
 
+If loading fails, commands and keys can be used again to retry.
+
+With `when`, an event only counts if that function returns true. Until then, the
+module keeps waiting. It's given the same as the callback of an autocommand: >lua
+
+	events = {
+		{
+			"BufReadPost",
+			pattern = "*.md",
+			when = function(ev) return vim.fs.root(ev.buf, ".git") ~= nil end,
+		},
+	}
+<
 `events` can also have the other kinds, as there were no fields for them before:
-`{ "cmd", "Glance" }`, `{ "ft", "markdown" }`, `{ "onload", "nvim-dap" }`, or a
-string that isn't an autocommand event, for a module or else a command. The health
-tab of `:Cryo` shows how to write those now.
+`{ "cmd", "Glance" }`, `{ "ft", "markdown" }`, `{ "onload", "nvim-dap" }`, or the
+name of a module. The health tab of `:Cryo` shows how to write those now. Anything
+else is reported at startup and ignored. A module that has nothing else to wait for
+is then loaded right away.
 
 A module also gets the autocommand event it was loaded on: once it's loaded, the
 autocommands it added for that event are run. So a formatter can be loaded on

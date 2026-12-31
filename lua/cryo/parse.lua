@@ -19,6 +19,40 @@ local function clean(path, spec)
 	end
 end
 
+---Says how to write what a module can't wait for
+---@param m Cryo.LoadedModule
+---@param invalid { field: string, value: any }[]
+local function report_events(m, invalid)
+	local lines, commands = {}, {}
+	for _, event in ipairs(invalid) do
+		local value = event.value
+		if event.field == "events" then
+			local name = type(value) == "table" and (value[1] == "aucmd" and value[2] or value[1]) or value
+			local first = type(name) == "string" and name:match("^%S+")
+			local meant = first
+				and vim.fn.exists("##" .. first) == 0
+				and require("cryo.similar")(first, vim.fn.getcompletion("", "event"))
+			if meant then
+				table.insert(lines, ("there is no event `%s`, did you mean `%s`?"):format(first, meant))
+				goto continue
+			elseif type(value) == "string" and value:find("^%u%w*$") then
+				table.insert(commands, value)
+				goto continue
+			end
+		end
+		table.insert(lines, ("invalid `%s`: %s"):format(event.field, vim.inspect(value)))
+		::continue::
+	end
+	if #commands > 0 then
+		table.sort(commands)
+		local field = vim.inspect(#commands == 1 and commands[1] or commands, { newline = " ", indent = "" })
+		table.insert(lines, ("`events` has no such events. If these are commands, write `cmd = %s`"):format(field))
+	end
+	if #lines > 0 then
+		vim.notify(m.name .. ": " .. table.concat(lines, "\n"), vim.log.levels.WARN)
+	end
+end
+
 ---@class Cryo.Hint
 ---@field cryo boolean?
 ---@field modnames string?
@@ -274,8 +308,8 @@ function M.parse(specs, origin)
 		vim.list_extend(draft.submodules, vim.tbl_values(spec_of.list(spec.submodules)))
 		for _, field in ipairs({ "events", "cmd", "ft", "keys", "after" }) do
 			local list = spec_of.list(spec[field])
-			if field == "keys" and list.mode then
-				list = { list } -- a single one with a mode, rather than a list
+			if list.mode or list.desc or list.when or list.pattern then
+				list = { list } -- a single one with more about it, rather than a list
 			end
 			for _, value in ipairs(list) do
 				table.insert(draft.events, { field = field, value = value })
@@ -414,6 +448,7 @@ function M.parse(specs, origin)
 		m.submodules = resolve_list(drafts[path].submodules)
 
 		local ctx = { names = names, modules = modules }
+		local invalid = {}
 		for _, event in ipairs(drafts[path].events) do
 			local parsed, better, values
 			if event.field == "events" then
@@ -426,12 +461,10 @@ function M.parse(specs, origin)
 				m.old_events[better] = vim.list_extend(m.old_events[better] or {}, values or {})
 			end
 			if not parsed then
-				vim.notify(
-					("invalid `%s` for module %s: %s"):format(event.field, m.name, vim.inspect(event.value)),
-					vim.log.levels.WARN
-				)
+				table.insert(invalid, event)
 			end
 		end
+		report_events(m, invalid)
 
 		-- an explicit `lazy = false` wins over both of these
 		if m.lazy == nil then

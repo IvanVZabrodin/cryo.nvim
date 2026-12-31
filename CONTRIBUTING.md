@@ -18,6 +18,7 @@ lua/cryo/
   graph.lua        sorts modules by dependencies and priority
   loader.lua       installs and loads modules, and keeps track of them
   triggers/        what modules can wait for, with a file for each kind
+  similar.lua      guesses what a misspelt word was meant to be
   replay.lua       repeats the event a module was loaded on
   dir.lua          loads plugins from a folder of the user's own
   build.lua        build steps of plugins

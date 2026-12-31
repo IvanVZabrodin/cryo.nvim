@@ -183,6 +183,27 @@ local function blocked_by(m)
 	end
 end
 
+---Starts waiting for a trigger, if that would load anything
+---@param trigger Cryo.Trigger
+---@param paths string[]
+local function arm(trigger, paths)
+	local kind = triggers.kind(trigger.kind)
+	if kind.arm and vim.iter(paths):any(function(path) return M.modules[path].enabled end) then
+		kind.arm(trigger, function() return select(2, M.emit(trigger.id)) end, paths)
+	end
+end
+
+---Lets the commands and keys of a module that failed be used to try again
+---@param m Cryo.LoadedModule
+local function rearm(m)
+	for _, trigger in ipairs(m.events) do
+		local kind, waiting = triggers.kind(trigger.kind), M.events[trigger.id]
+		if waiting and kind.is_free and kind.is_free(trigger) then
+			arm(trigger, waiting.paths)
+		end
+	end
+end
+
 ---@param m Cryo.LoadedModule
 ---@return boolean
 local function is_installed(m) return vim.uv.fs_stat(spec.install_dir(spec.repo_name(m.path))) ~= nil end
@@ -247,6 +268,7 @@ local function load_module(m, reason)
 		-- allows a retry with `:Cryo load`
 		m.loaded = false
 		m.error = res.message
+		rearm(m)
 		log.add(res.message, m.path, vim.log.levels.ERROR, res)
 		vim.notify("error while loading module " .. m.name .. ":\n" .. res.trace, vim.log.levels.ERROR)
 	end
@@ -342,23 +364,13 @@ end
 
 ---loads the modules waiting on an event, without the event happening
 ---@param id string of a trigger
----@return integer count
+---@return integer count of the modules this was about
+---@return string[] problems a line for each module that wasn't loaded
 function M.emit(id)
 	M.fired[id] = os.time()
 	local waiting = M.events[id] and M.events[id].paths or {}
 	local count = #M.preview(waiting)
-	M.start(waiting, { kind = "event", by = id })
-	return count
-end
-
----Starts waiting for a trigger, if that would load anything
----@param trigger Cryo.Trigger
----@param paths string[]
-local function arm(trigger, paths)
-	local kind = triggers.kind(trigger.kind)
-	if kind.arm and vim.iter(paths):any(function(path) return M.modules[path].enabled end) then
-		kind.arm(trigger, function() M.emit(trigger.id) end, paths)
-	end
+	return count, M.start(waiting, { kind = "event", by = id })
 end
 
 ---Whether a module has been loaded

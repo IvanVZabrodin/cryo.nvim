@@ -13,8 +13,9 @@ local M = {}
 
 ---@class Cryo.TriggerKind
 ---@field parse fun(value: any, ctx: Cryo.TriggerContext): Cryo.Trigger[]? nil if it isn't valid
----@field arm (fun(trigger: Cryo.Trigger, load: fun(), paths: string[]))? starts waiting; without it, the loader takes care of that
+---@field arm (fun(trigger: Cryo.Trigger, load: (fun(): string[]), paths: string[]))? starts waiting; without it, the loader takes care of that. `load` returns why modules weren't loaded
 ---@field disarm (fun(trigger: Cryo.Trigger))? gives back what it occupies, before a module is loaded that may want it
+---@field is_free (fun(trigger: Cryo.Trigger): boolean)? whether that's still unused, so that it can be armed again if loading failed
 ---@field simulate (fun(trigger: Cryo.Trigger, buf: integer))? makes it happen for real, without this it can't be
 
 ---@param name string
@@ -36,8 +37,8 @@ local KINDS = { aucmd = "event", ft = "ft", cmd = "cmd", onload = "module" }
 ---the field that is now used for a kind
 local FIELD = { ft = "ft", cmd = "cmd", module = "after" }
 
----Reads one of the `events` of a module, which can also be of other kinds, as there
----were no fields for those before
+---Reads one of the `events` of a module, which can also be of other kinds or a module's
+---name, as there were no fields for those before
 ---@param event Cryo.Event
 ---@param ctx Cryo.TriggerContext
 ---@return Cryo.Trigger[]? triggers nil if it isn't valid
@@ -45,16 +46,16 @@ local FIELD = { ft = "ft", cmd = "cmd", module = "after" }
 ---@return string[]? values what to write there
 function M.parse_event(event, ctx)
 	local kind, what
-	if type(event) == "table" then
+	if type(event) == "table" and KINDS[event[1]] then
 		kind, what = KINDS[event[1]], event[2]
+	elseif type(event) == "table" then
+		return M.kind("event").parse(event, ctx)
 	elseif type(event) == "string" then
 		what = event
 		if vim.fn.exists("##" .. (event:match("^%S+") or "")) == 1 then
 			kind = "event"
-		elseif ctx.modules[require("cryo.spec").resolve(event, ctx.names)] then
+		elseif event ~= "" and ctx.modules[require("cryo.spec").resolve(event, ctx.names)] then
 			kind = "module"
-		else
-			kind = "cmd"
 		end
 	end
 	if not kind then

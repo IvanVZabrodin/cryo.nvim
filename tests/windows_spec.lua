@@ -202,4 +202,45 @@ test("keys: load what makes the mapping, and are typed again", function()
 	eq("", lua("return vim.fn.maparg('gn', 'n')"))
 end)
 
+test("keys and commands can be used again after a failure", function()
+	S.write(
+		S.config .. "/lua/failing.lua",
+		[[return { setup = function()
+			if _G.partly then vim.api.nvim_create_user_command("Works", function() _G.partial = true end, {}) end
+			if not _G.fine then error("nope") end
+			vim.keymap.set("n", "gk", function() _G.k = true end)
+			vim.api.nvim_create_user_command("Works", function(a) _G.works = a.args end, { nargs = 1 })
+		end }]]
+	)
+	S.write(
+		S.config .. "/lua/options.lua",
+		[[
+		vim.keymap.set("n", "gk", "<Cmd>let g:old = 1<CR>")
+		return { modules = {
+			{ "failing", keys = "gk", cmd = "Works" },
+			{ "here", cmd = "Needs", dependencies = { "failing" }, setup = false },
+		} }]]
+	)
+	start()
+	keys("gk")
+	S.has("gk can't be used yet. failing: error", S.notes())
+	keys("gk")
+	S.has("gk can't be used yet", S.notes())
+	lua("vim.cmd('Works 1')")
+	S.has(":Works can't be used yet", S.notes())
+	eq({}, lua("return vim.fn.getcompletion('Works ', 'cmdline')"))
+	lua("vim.cmd('Needs')")
+	S.has(":Needs can't be used yet. failing: error, here: blocked by failing", S.notes())
+	eq(vim.NIL, lua("return vim.g.old"))
+	lua("_G.fine = true; vim.cmd('Works now')")
+	eq("now", lua("return _G.works"))
+	keys("gk")
+	eq({ true }, lua("return { _G.k }"))
+
+	-- what the plugin did make isn't replaced
+	start()
+	lua("_G.partly = true; vim.cmd('Works')")
+	eq(true, lua("return _G.partial"))
+end)
+
 S.finish()

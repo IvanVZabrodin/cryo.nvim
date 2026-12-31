@@ -1,8 +1,9 @@
 # Redesigning module events
 
-A plan, of which steps 1 and 2 are done: see `lua/cryo/triggers/`. What's below is how
+A plan, of which steps 1 to 3 are done: see `lua/cryo/triggers/`. What's below is how
 it was planned. In the code, a kind has `parse`, `arm`, `disarm` and `simulate`;
-`arm` also does what comes after loading, and the `id` is what's shown.
+`arm` also does what comes after loading, `is_free` says whether it can be armed
+again, and the `id` is what's shown.
 
 ## What's wrong now
 
@@ -105,7 +106,7 @@ Each one leaves everything working, with tests passing.
    change for users. Removes every `vim.startswith(event, ":")`.
 2. **New fields** `cmd`, `ft`, `after`, `keys`. (done) The old forms in `events` still work,
    and the health tab says how to write them now.
-3. **Rearming, `when`, and errors for unknown events.** Bare strings that aren't
+3. **Rearming, `when`, and errors for unknown events.** (done) Bare strings that aren't
    events stop turning into commands.
 4. **`load` in `keybinds`.**
 5. **Move the config over**: telescope (`cmd`), neo-tree (`cmd`), the `Dap*` and

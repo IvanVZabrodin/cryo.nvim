@@ -11,9 +11,14 @@
 ---| "cmd" # A user command
 ---| "onload" # After another module has loaded
 ---| "ft" # A filetype
----An autocommand event, optionally with a pattern. The other kinds are how `cmd`, `ft`
----and `after` used to be written: a table, or a string that is a module or else a command.
----@alias Cryo.Event string | { [1]: Cryo.EventType, [2]: string | string[] }
+---An autocommand event, optionally with a pattern and a condition. The other kinds are
+---how `cmd`, `ft` and `after` used to be written: a table, or a string that is a module.
+---@alias Cryo.Event string | Cryo.EventSpec | { [1]: Cryo.EventType, [2]: string | string[] }
+
+---@class Cryo.EventSpec
+---@field [1] string
+---@field pattern string?
+---@field when (fun(ev: vim.api.keyset.create_autocmd.callback_args): any)? Keeps waiting if it returns false or nil
 
 ---@alias Cryo.Keys string | { [1]: string, mode: (string | string[])?, desc: string? }
 
@@ -38,7 +43,7 @@
 ---@field priority integer?
 ---@field forgive boolean?
 ---@field lazy boolean?
----@field events (Cryo.Event[] | string)?
+---@field events (Cryo.Event[] | Cryo.Event)?
 ---@field cmd (string[] | string)? User commands to load it on
 ---@field ft (string[] | string)? Filetypes to load it on
 ---@field keys (Cryo.Keys[] | Cryo.Keys)? Mappings it makes itself, to load it on

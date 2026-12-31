@@ -165,7 +165,7 @@ test("a mistake in one spec only affects that one", function()
 	eq({ { "InsertEnter" }, { "acme/dep" }, { "git" } }, { ids(fine), fine.dependencies, fine.executables })
 	eq({ {}, 0 }, { mods["acme/bad"].opts, mods["acme/bad"].priority })
 	eq({}, mods["acme/events"].events)
-	eq(8, #messages)
+	eq(5, #messages)
 end)
 
 test("dependors only add to modules that are there", function()
@@ -249,7 +249,6 @@ test("events are written in one way", function()
 					events = {
 						"InsertEnter",
 						"User Foo",
-						"Glance",
 						"dap",
 						{ "ft", { "c", "cpp" } },
 						{ "cmd", "Run" },
@@ -263,7 +262,6 @@ test("events are written in one way", function()
 	eq({
 		"InsertEnter",
 		"User Foo",
-		":Glance",
 		"after acme/dap",
 		"FileType c",
 		"FileType cpp",
@@ -289,7 +287,7 @@ test("each kind of trigger has a field", function()
 				},
 				{ "acme/one", keys = { "gc", mode = "o" } },
 				{ "acme/bad", cmd = "lower", ft = "", keys = { { "a", "b" }, { "c", mode = "q" } } },
-				{ "acme/old", events = { "InsertEnter", "Foo", "Bar", { "ft", "c" }, "dap" } },
+				{ "acme/old", events = { "InsertEnter", { "cmd", { "Foo", "Bar" } }, { "ft", "c" }, "dap" } },
 			})
 		end
 	)
@@ -304,8 +302,62 @@ test("each kind of trigger has a field", function()
 	}, ids(mods["acme/new"]))
 	eq({ "keys gc (o)" }, ids(mods["acme/one"]))
 	eq({ {}, {} }, { mods["acme/new"].old_events, ids(mods["acme/bad"]) })
-	eq(4, #messages)
+	eq(1, #messages)
 	eq({ cmd = { "Foo", "Bar" }, ft = { "c" }, after = { "dap" } }, mods["acme/old"].old_events)
+end)
+
+test("unknown events are reported with what was probably meant", function()
+	local mods
+	local messages = notifications(
+		function()
+			mods = parse.parse({
+				{ "acme/typo", events = { "InsertEntr" } },
+				{
+					"acme/old",
+					events = { "InsertEnter", "GlanceTwo", "GlanceOne", { "BufReedPost", pattern = "*.md" } },
+				},
+			})
+		end
+	)
+	table.sort(messages)
+	eq({
+		"old: there is no event `BufReedPost`, did you mean `BufReadPost`?\n"
+			.. '`events` has no such events. If these are commands, write `cmd = { "GlanceOne", "GlanceTwo" }`',
+		"typo: there is no event `InsertEntr`, did you mean `InsertEnter`?",
+	}, messages)
+	eq({ false, true }, { mods["acme/typo"].lazy, mods["acme/old"].lazy })
+	eq({ "InsertEnter" }, ids(mods["acme/old"]))
+end)
+
+test("a condition keeps a module waiting", function()
+	local loader = require("cryo.loader")
+	local allowed, asked, got = false, 0, 0
+	local function when(ev)
+		asked = asked + 1
+		eq("CondTest", ev.match)
+		return allowed
+	end
+	provide({ ["w.one"] = {}, ["w.two"] = {}, ["w.bad"] = {} })
+	local function setup()
+		vim.api.nvim_create_autocmd("User", { pattern = "CondTest", callback = function() got = got + 1 end })
+	end
+	loader.discover({
+		{ "w.one", events = { "User", pattern = "CondTest", when = when }, setup = setup },
+		{ "w.two", events = { { "User CondTest", when = when } }, setup = false },
+		{ "w.bad", events = { { "User CondTest", when = function() error("bad condition") end } }, setup = false },
+	})
+	loader.setup({})
+	local messages = notifications(function()
+		vim.cmd("doautocmd User CondTest")
+		vim.cmd("doautocmd User CondTest")
+		eq({ 2, false }, { asked, loader.is_loaded("w.one") })
+		allowed = true
+		vim.cmd("doautocmd User CondTest")
+		eq({ 3, true, true, 1 }, { asked, loader.is_loaded("w.one"), loader.is_loaded("w.two"), got })
+		vim.cmd("doautocmd User CondTest")
+	end)
+	eq({ 3, 2, false }, { asked, got, loader.is_loaded("w.bad") })
+	eq(1, #vim.tbl_filter(function(m) return m:find("bad condition", 1, true) ~= nil end, messages))
 end)
 
 test("a Lua module that isn't a cryo module isn't required early", function()
@@ -323,7 +375,7 @@ test("commands, filetypes and other modules load what waits for them", function(
 	end
 	provide({ ["t.cmd"] = {}, ["t.after"] = {}, ["t.ft"] = {} })
 	local specs = {
-		waits("t.cmd", { events = { "TestRun", "TestOther" } }),
+		waits("t.cmd", { cmd = { "TestRun", "TestOther" } }),
 		waits("t.after", { events = { "t.cmd" } }),
 		waits("t.ft", { events = { { "ft", "testft" } } }),
 	}
@@ -345,7 +397,7 @@ test("commands, filetypes and other modules load what waits for them", function(
 	loader.discover({
 		{
 			"t.cmd",
-			events = { "TestBar" },
+			cmd = "TestBar",
 			setup = function()
 				vim.api.nvim_create_user_command(
 					"TestBar",

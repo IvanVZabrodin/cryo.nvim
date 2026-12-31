@@ -22,18 +22,21 @@ function M.disarm(trigger)
 end
 
 ---@param trigger Cryo.Trigger
----@param load_modules fun()
----@param paths string[]
-function M.arm(trigger, load_modules, paths)
-	local name = trigger.name
-	local function load()
-		M.disarm(trigger)
-		load_modules()
-	end
+---@return boolean
+function M.is_free(trigger) return vim.api.nvim_get_commands({})[trigger.name] == nil end
 
+---@param trigger Cryo.Trigger
+---@param load fun(): string[]
+---@param paths string[]
+function M.arm(trigger, load, paths)
+	local name = trigger.name
 	stubs[name] = true
 	vim.api.nvim_create_user_command(name, function(args)
-		load()
+		local problems = load()
+		if stubs[name] then
+			vim.notify((":%s can't be used yet. %s"):format(name, table.concat(problems, ", ")), vim.log.levels.WARN)
+			return
+		end
 		local info = vim.api.nvim_buf_get_commands(0, {})[name] or vim.api.nvim_get_commands({})[name]
 		if not info then
 			vim.notify(
@@ -71,7 +74,7 @@ function M.arm(trigger, load_modules, paths)
 		nargs = "*",
 		complete = function(_, line)
 			load()
-			return vim.fn.getcompletion(line, "cmdline")
+			return stubs[name] and {} or vim.fn.getcompletion(line, "cmdline")
 		end,
 	})
 end

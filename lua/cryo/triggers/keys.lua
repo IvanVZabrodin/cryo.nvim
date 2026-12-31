@@ -5,6 +5,15 @@ local M = {}
 ---the mappings that were there before, by the trigger's id
 ---@type table<string, table<string, any>>
 local replaced = {}
+---the same for those that were put back
+---@type table<string, table<string, any>>
+local restored = {}
+
+---@return table<string, any> mapping empty if there is none
+local function global_mapping(trigger)
+	local mapping = vim.fn.maparg(trigger.lhs, trigger.mode, false, true)
+	return mapping.buffer == 1 and {} or mapping
+end
 
 ---@param value any `lhs` or `{ lhs, mode = , desc = }`
 ---@return Cryo.Trigger[]?
@@ -44,26 +53,34 @@ function M.disarm(trigger)
 	if next(before) then
 		vim.fn.mapset(trigger.mode, false, before)
 	end
+	restored[trigger.id] = global_mapping(trigger)
 end
 
 ---@param trigger Cryo.Trigger
----@param load fun()
+---@return boolean
+function M.is_free(trigger)
+	local before, now = restored[trigger.id] or {}, global_mapping(trigger)
+	return before.rhs == now.rhs and before.callback == now.callback
+end
+
+---@param trigger Cryo.Trigger
+---@param load fun(): string[]
 ---@param paths string[]
 function M.arm(trigger, load, paths)
 	local lhs, mode = trigger.lhs, trigger.mode
-	local before = vim.fn.maparg(lhs, mode, false, true)
-	replaced[trigger.id] = before.buffer == 1 and {} or before
+	replaced[trigger.id] = global_mapping(trigger)
 
 	vim.keymap.set(mode, lhs, function()
 		-- typed before the keys, so these were already used up
 		local count, register = vim.v.count, vim.v.register
-		load()
-		M.disarm(trigger) -- if nothing was loaded
+		local problems = load()
+		local shown = vim.fn.keytrans(vim.keycode(lhs))
+		if replaced[trigger.id] then
+			vim.notify(("%s can't be used yet. %s"):format(shown, table.concat(problems, ", ")), vim.log.levels.WARN)
+			return
+		end
 		if vim.fn.maparg(lhs, mode) == "" and vim.fn.mapcheck(lhs, mode) == "" then
-			vim.notify(
-				("%s has no mapping for %s"):format(table.concat(paths, ", "), vim.fn.keytrans(vim.keycode(lhs))),
-				vim.log.levels.ERROR
-			)
+			vim.notify(("%s has no mapping for %s"):format(table.concat(paths, ", "), shown), vim.log.levels.ERROR)
 			return
 		end
 		local typed = lhs
