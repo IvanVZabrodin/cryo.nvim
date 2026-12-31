@@ -6,14 +6,8 @@
 ---@field branch string?
 ---@field [1] string
 
----@alias Cryo.EventType
----| "aucmd" # An autocommand, optionally with a pattern
----| "cmd" # A user command
----| "onload" # After another module has loaded
----| "ft" # A filetype
----An autocommand event, optionally with a pattern and a condition. The other kinds are
----how `cmd`, `ft` and `after` used to be written: a table, or a string that is a module.
----@alias Cryo.Event string | Cryo.EventSpec | { [1]: Cryo.EventType, [2]: string | string[] }
+---An autocommand event, optionally with a pattern and a condition
+---@alias Cryo.Event string | Cryo.EventSpec
 
 ---@class Cryo.EventSpec
 ---@field [1] string
@@ -117,7 +111,6 @@
 ---@field dependors string[] paths
 ---@field submodules string[] paths
 ---@field events Cryo.Trigger[] What it waits for, from `events` and the fields of other triggers
----@field old_events table<string, string[]> What was in `events`, by the field it belongs in
 ---@field refs table<string, boolean> Everything it's called somewhere
 ---@field confmerge fun(a: table, b: table): table
 ---@field default_opts table?

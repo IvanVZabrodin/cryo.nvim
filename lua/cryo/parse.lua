@@ -19,15 +19,29 @@ local function clean(path, spec)
 	end
 end
 
+---The field for what used to be written in `events`, as `{ kind, value }`
+local MOVED = { ft = "ft", cmd = "cmd", onload = "after", aucmd = "events" }
+
 ---Says how to write what a module can't wait for
 ---@param m Cryo.LoadedModule
 ---@param invalid { field: string, value: any }[]
-local function report_events(m, invalid)
+---@param ctx Cryo.TriggerContext
+local function report_events(m, invalid, ctx)
+	local function show(value) return vim.inspect(value, { newline = " ", indent = "" }) end
 	local lines, commands = {}, {}
 	for _, event in ipairs(invalid) do
 		local value = event.value
 		if event.field == "events" then
-			local name = type(value) == "table" and (value[1] == "aucmd" and value[2] or value[1]) or value
+			local name = type(value) == "table" and value[1] or value
+			local field = type(value) == "table" and value[2] ~= nil and MOVED[name]
+			if type(value) == "string" and ctx.modules[spec_of.resolve(value, ctx.names)] then
+				field = "after"
+			end
+			if field then
+				local new = type(value) == "table" and value[2] or value
+				table.insert(lines, ("`%s` isn't an event, write `%s = %s`"):format(show(value), field, show(new)))
+				goto continue
+			end
 			local first = type(name) == "string" and name:match("^%S+")
 			local meant = first
 				and vim.fn.exists("##" .. first) == 0
@@ -45,7 +59,7 @@ local function report_events(m, invalid)
 	end
 	if #commands > 0 then
 		table.sort(commands)
-		local field = vim.inspect(#commands == 1 and commands[1] or commands, { newline = " ", indent = "" })
+		local field = show(#commands == 1 and commands[1] or commands)
 		table.insert(lines, ("`events` has no such events. If these are commands, write `cmd = %s`"):format(field))
 	end
 	if #lines > 0 then
@@ -325,7 +339,6 @@ function M.parse(specs, origin)
 				priority = 0,
 				opts = {},
 				events = {},
-				old_events = {},
 				executables = {},
 				refs = {},
 				sources = {},
@@ -496,21 +509,13 @@ function M.parse(specs, origin)
 		local ctx = { names = names, modules = modules }
 		local invalid = {}
 		for _, event in ipairs(drafts[path].events) do
-			local parsed, better, values
-			if event.field == "events" then
-				parsed, better, values = triggers.parse_event(event.value, ctx)
-			else
-				parsed = triggers.parse(event.field, event.value, ctx)
-			end
+			local parsed = triggers.parse(event.field, event.value, ctx)
 			vim.list_extend(m.events, parsed or {})
-			if better then
-				m.old_events[better] = vim.list_extend(m.old_events[better] or {}, values or {})
-			end
 			if not parsed then
 				table.insert(invalid, event)
 			end
 		end
-		report_events(m, invalid)
+		report_events(m, invalid, ctx)
 		report_unknown(m, names)
 
 		-- an explicit `lazy = false` wins over both of these

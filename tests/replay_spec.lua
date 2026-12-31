@@ -63,7 +63,7 @@ test("filetypes and user events are repeated too", function()
 			end,
 		}
 	end
-	loader.discover({ { "r.ft", events = { { "ft", "abc" } } }, { "r.user", events = { "User Ping" } } })
+	loader.discover({ { "r.ft", ft = "abc" }, { "r.user", events = { "User Ping" } } })
 	loader.setup({})
 	got = {}
 	vim.bo.filetype = "abc"

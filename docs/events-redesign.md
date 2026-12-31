@@ -1,6 +1,6 @@
 # Redesigning module events
 
-A plan, of which steps 1 to 3 are done: see `lua/cryo/triggers/`. What's below is how
+A plan, of which all but step 4 is done: see `lua/cryo/triggers/`. What's below is how
 it was planned. In the code, a kind has `parse`, `arm`, `disarm` and `simulate`;
 `arm` also does what comes after loading, `is_free` says whether it can be armed
 again, and the `id` is what's shown.
@@ -109,9 +109,9 @@ Each one leaves everything working, with tests passing.
 3. **Rearming, `when`, and errors for unknown events.** (done) Bare strings that aren't
    events stop turning into commands.
 4. **`load` in `keybinds`.**
-5. **Move the config over**: telescope (`cmd`), neo-tree (`cmd`), the `Dap*` and
+5. **Move the config over** (done): telescope (`cmd`), neo-tree (`cmd`), the `Dap*` and
    `Overseer*` lists in `lsp/init.lua`. Compare in the profile tab.
-6. **Remove the old forms.**
+6. **Remove the old forms.** (done) They're reported, with how to write them now.
 
 Tests: one spec for each kind (arms, fires once, disarms, rearms after an error),
 and the existing "events are written in one way" for the old syntax until step 6.
@@ -126,4 +126,3 @@ and the existing "events are written in one way" for the old syntax until step 6
 - **How far to replay.** For `ft`, lazy.nvim also repeats `BufReadPre` and
   `BufReadPost`. It helps plugins that only listen to those, but runs more code.
   Proposed: only for `ft`, as in the table.
-- **When step 6 happens**, or whether the old forms are kept.

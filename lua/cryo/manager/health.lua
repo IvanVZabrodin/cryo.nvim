@@ -114,24 +114,6 @@ function checks.names(add)
 	end
 end
 
-function checks.old_events(add)
-	for _, m in ipairs(data.modules()) do
-		local fields = {}
-		for field, values in vim.spairs(m.old_events) do
-			local value = #values == 1 and values[1] or values
-			table.insert(fields, ("%s = %s"):format(field, data.inspect(value)))
-		end
-		if #fields > 0 then
-			add({
-				level = "info",
-				title = ("%s has more than autocommand events in `events`"):format(m.name),
-				detail = "This still works for now. Write this instead:\n\n" .. table.concat(fields, "\n"),
-				module = m,
-			})
-		end
-	end
-end
-
 function checks.options(add)
 	local names = {}
 	for _, m in pairs(loader.modules) do

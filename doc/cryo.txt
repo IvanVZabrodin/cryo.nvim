@@ -182,11 +182,8 @@ module keeps waiting. It's given the same as the callback of an autocommand: >lu
 		},
 	}
 <
-`events` can also have the other kinds, as there were no fields for them before:
-`{ "cmd", "Glance" }`, `{ "ft", "markdown" }`, `{ "onload", "nvim-dap" }`, or the
-name of a module. The health tab of `:Cryo` shows how to write those now. Anything
-else is reported at startup and ignored. A module that has nothing else to wait for
-is then loaded right away.
+What isn't an autocommand event is reported at startup and ignored. A module that
+has nothing else to wait for is then loaded right away.
 
 A module also gets the autocommand event it was loaded on: once it's loaded, the
 autocommands it added for that event are run. So a formatter can be loaded on

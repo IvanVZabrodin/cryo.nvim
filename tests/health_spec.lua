@@ -88,17 +88,13 @@ test("retrying: options aren't merged twice", function()
 end)
 
 test("profile: only what was loaded at startup is remembered", function()
-	write(config .. "/lua/options.lua", OPTIONS:format('extra = { "acme/extra", events = { { "onload", "alpha" } } },'))
+	write(config .. "/lua/options.lua", OPTIONS:format('extra = { "acme/extra", after = "alpha" },'))
 	start()
 	lua("require('cryo.loader').emit('InsertEnter')")
 	eq(
 		{ "acme/alpha", "acme/base", "acme/extra", "here" },
 		lua("local r = vim.tbl_keys(require('cryo.history').current().modules); table.sort(r); return r")
 	)
-	open("health")
-	on("extra has more than autocommand events")
-	has('after = "alpha"', pane("detail"))
-	keys("q")
 end)
 
 test("blocked: what needs a failed module waits until that works", function()

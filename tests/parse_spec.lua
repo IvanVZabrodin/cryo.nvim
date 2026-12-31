@@ -238,7 +238,7 @@ test("a cycle is reported and everything in it still loads", function()
 	eq(1, #graph.cycles)
 end)
 
-test("events are written in one way", function()
+test("what isn't an event is reported, with where it belongs", function()
 	local mods
 	local messages = notifications(
 		function()
@@ -259,16 +259,16 @@ test("events are written in one way", function()
 			})
 		end
 	)
+	eq({ "InsertEnter", "User Foo" }, ids(mods["acme/waits"]))
 	eq({
-		"InsertEnter",
-		"User Foo",
-		"after acme/dap",
-		"FileType c",
-		"FileType cpp",
-		":Run",
-		"after acme/dap",
-	}, ids(mods["acme/waits"]))
-	eq(1, #messages)
+		table.concat({
+			'waits: `"dap"` isn\'t an event, write `after = "dap"`',
+			'`{ "ft", { "c", "cpp" } }` isn\'t an event, write `ft = { "c", "cpp" }`',
+			'`{ "cmd", "Run" }` isn\'t an event, write `cmd = "Run"`',
+			'`{ "onload", "dap" }` isn\'t an event, write `after = "dap"`',
+			'invalid `events`: { "nope", "x" }',
+		}, "\n"),
+	}, messages)
 end)
 
 test("each kind of trigger has a field", function()
@@ -287,7 +287,6 @@ test("each kind of trigger has a field", function()
 				},
 				{ "acme/one", keys = { "gc", mode = "o" } },
 				{ "acme/bad", cmd = "lower", ft = "", keys = { { "a", "b" }, { "c", mode = "q" } } },
-				{ "acme/old", events = { "InsertEnter", { "cmd", { "Foo", "Bar" } }, { "ft", "c" }, "dap" } },
 			})
 		end
 	)
@@ -301,9 +300,8 @@ test("each kind of trigger has a field", function()
 		"after acme/dap",
 	}, ids(mods["acme/new"]))
 	eq({ "keys gc (o)" }, ids(mods["acme/one"]))
-	eq({ {}, {} }, { mods["acme/new"].old_events, ids(mods["acme/bad"]) })
+	eq({}, ids(mods["acme/bad"]))
 	eq(1, #messages)
-	eq({ cmd = { "Foo", "Bar" }, ft = { "c" }, after = { "dap" } }, mods["acme/old"].old_events)
 end)
 
 test("unknown events are reported with what was probably meant", function()
@@ -336,7 +334,7 @@ test("waiting for a module that doesn't exist is reported", function()
 			mods = parse.parse({
 				"acme/sleepy",
 				{ "acme/typo", after = "sleepi" },
-				{ "acme/other", events = { { "onload", "nothere" } } },
+				{ "acme/other", after = "nothere" },
 				{ "acme/fine", after = { "sleepy", "acme/off" } },
 				{ "acme/off", enabled = false },
 			})
@@ -397,8 +395,8 @@ test("commands, filetypes and other modules load what waits for them", function(
 	provide({ ["t.cmd"] = {}, ["t.after"] = {}, ["t.ft"] = {} })
 	local specs = {
 		waits("t.cmd", { cmd = { "TestRun", "TestOther" } }),
-		waits("t.after", { events = { "t.cmd" } }),
-		waits("t.ft", { events = { { "ft", "testft" } } }),
+		waits("t.after", { after = "t.cmd" }),
+		waits("t.ft", { ft = "testft" }),
 	}
 	local got
 	specs[1].setup = function()
