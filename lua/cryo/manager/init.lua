@@ -74,6 +74,22 @@ function App:jump(location)
 		return self:notify("could not find where this is defined", vim.log.levels.WARN)
 	end
 	self:close()
+	if vim.wo.winfixbuf then
+		-- this one has to keep its buffer
+		local other = vim.iter(vim.api.nvim_tabpage_list_wins(0)):find(
+			function(win)
+				return not vim.wo[win].winfixbuf
+					and vim.api.nvim_win_get_config(win).relative == ""
+					and vim.bo[vim.api.nvim_win_get_buf(win)].buftype == ""
+			end
+		)
+		if other then
+			vim.api.nvim_set_current_win(other)
+		else
+			vim.cmd("split")
+			vim.wo.winfixbuf = false
+		end
+	end
 	vim.cmd.edit(vim.fn.fnameescape(location.file))
 	local line = math.min(location.line, vim.api.nvim_buf_line_count(0))
 	vim.api.nvim_win_set_cursor(0, { line, location.col })

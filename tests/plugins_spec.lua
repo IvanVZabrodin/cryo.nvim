@@ -60,6 +60,28 @@ test("modules: a failed one can be retried", function()
 	eq(3, lua("return vim.fn.line('.')"))
 end)
 
+test("modules: opening the config from a window that keeps its buffer", function()
+	local function windows() -- without those of the manager
+		return lua([[return #vim.tbl_filter(function(win)
+			return vim.api.nvim_win_get_config(win).relative == ""
+		end, vim.api.nvim_tabpage_list_wins(0))]])
+	end
+	local function jump()
+		open("modules")
+		on("alpha")
+		keys("o")
+		has("options.lua", lua("return vim.api.nvim_buf_get_name(0)"))
+	end
+	lua("vim.cmd('silent! only | enew'); vim.wo.winfixbuf = true; _G.fixed_buf = vim.api.nvim_get_current_buf()")
+	jump()
+	eq({ 2, false }, { windows(), lua("return vim.wo.winfixbuf") })
+	lua("vim.cmd('enew | wincmd j')")
+	eq({ true, true }, lua("return { vim.wo.winfixbuf, vim.api.nvim_get_current_buf() == _G.fixed_buf }"))
+	jump() -- now there's another window for it
+	eq(2, windows())
+	lua("for _, w in ipairs(vim.api.nvim_list_wins()) do vim.wo[w].winfixbuf = false end vim.cmd('only | enew')")
+end)
+
 test("events: emitting only loads, firing reaches everything", function()
 	start()
 	lua("vim.api.nvim_create_autocmd('InsertEnter', { callback = function() _G.fired = (_G.fired or 0) + 1 end })")
