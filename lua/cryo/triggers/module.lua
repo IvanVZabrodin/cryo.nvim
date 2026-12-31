@@ -15,7 +15,8 @@ function M.parse(value, ctx)
 	if type(value) ~= "string" or value == "" then
 		return nil
 	end
-	return { { kind = "module", id = M.id(spec.resolve(value, ctx.names)) } }
+	local path = spec.resolve(value, ctx.names)
+	return { { kind = "module", id = M.id(path), unknown = not ctx.modules[path] and value or nil } }
 end
 
 return M

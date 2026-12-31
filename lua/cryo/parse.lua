@@ -53,6 +53,23 @@ local function report_events(m, invalid)
 	end
 end
 
+---Says which modules a module waits for in vain
+---@param m Cryo.LoadedModule
+---@param names table<string, string>
+local function report_unknown(m, names)
+	for _, trigger in ipairs(m.events) do
+		if trigger.unknown then
+			local others = vim.tbl_filter(function(name) return names[name] ~= m.path end, vim.tbl_keys(names))
+			local meant = require("cryo.similar")(trigger.unknown, others)
+			m.waits_in_vain = ("it waits for `%s`, but there's no such module%s"):format(
+				trigger.unknown,
+				meant and (", did you mean `%s`?"):format(meant) or ""
+			)
+			vim.notify(("%s: %s"):format(m.name, m.waits_in_vain), vim.log.levels.WARN)
+		end
+	end
+end
+
 ---@class Cryo.Hint
 ---@field cryo boolean?
 ---@field modnames string?
@@ -465,6 +482,7 @@ function M.parse(specs, origin)
 			end
 		end
 		report_events(m, invalid)
+		report_unknown(m, names)
 
 		-- an explicit `lazy = false` wins over both of these
 		if m.lazy == nil then

@@ -131,5 +131,6 @@
 ---@field took integer? Nanoseconds it took, with the modules it loaded itself
 ---@field reason Cryo.LoadReason?
 ---@field order integer? How many modules were loaded before it, plus one
+---@field waits_in_vain string? Why something it waits for can't happen
 ---@field missing boolean? Whether installing it failed
 ---@field error string?

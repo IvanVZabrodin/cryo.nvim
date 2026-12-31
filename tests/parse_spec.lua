@@ -329,6 +329,27 @@ test("unknown events are reported with what was probably meant", function()
 	eq({ "InsertEnter" }, ids(mods["acme/old"]))
 end)
 
+test("waiting for a module that doesn't exist is reported", function()
+	local mods
+	local messages = notifications(
+		function()
+			mods = parse.parse({
+				"acme/sleepy",
+				{ "acme/typo", after = "sleepi" },
+				{ "acme/other", events = { { "onload", "nothere" } } },
+				{ "acme/fine", after = { "sleepy", "acme/off" } },
+				{ "acme/off", enabled = false },
+			})
+		end
+	)
+	table.sort(messages)
+	eq({
+		"other: it waits for `nothere`, but there's no such module",
+		"typo: it waits for `sleepi`, but there's no such module, did you mean `sleepy`?",
+	}, messages)
+	eq({ true, nil }, { mods["acme/typo"].lazy, mods["acme/fine"].waits_in_vain })
+end)
+
 test("a condition keeps a module waiting", function()
 	local loader = require("cryo.loader")
 	local allowed, asked, got = false, 0, 0

@@ -78,6 +78,19 @@ function checks.useless_events(add)
 	end
 end
 
+function checks.unknown_modules(add)
+	for _, m in ipairs(data.modules()) do
+		if m.waits_in_vain then
+			add({
+				level = "warn",
+				title = m.name .. " waits for an unknown module",
+				detail = m.waits_in_vain,
+				module = m,
+			})
+		end
+	end
+end
+
 function checks.names(add)
 	local by_name = {} ---@type table<string, Cryo.LoadedModule[]>
 	for _, m in ipairs(data.modules()) do
