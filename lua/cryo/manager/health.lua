@@ -109,6 +109,29 @@ function checks.useless_events(add)
 	end
 end
 
+function checks.names(add)
+	local by_name = {} ---@type table<string, Cryo.LoadedModule[]>
+	for _, m in ipairs(data.modules()) do
+		by_name[m.name] = by_name[m.name] or {}
+		table.insert(by_name[m.name], m)
+	end
+	for name, modules in vim.spairs(by_name) do
+		if #modules > 1 then
+			local paths = vim.tbl_map(function(m) return m.path end, modules)
+			table.sort(paths)
+			add({
+				level = "warn",
+				title = ("%d modules are called %s"):format(#modules, name),
+				detail = table.concat(paths, "\n")
+					.. ("\n\nAll of them get the options under `%s`. Give one another name, like `name = { path }`."):format(
+						name
+					),
+				module = modules[1],
+			})
+		end
+	end
+end
+
 function checks.old_events(add)
 	for _, m in ipairs(data.modules()) do
 		local fields = {}

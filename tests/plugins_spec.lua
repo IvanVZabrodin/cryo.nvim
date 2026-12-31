@@ -207,6 +207,31 @@ test("a plugin can be loaded from a folder", function()
 	write(config .. "/lua/options.lua", OPTIONS:format(""))
 end)
 
+test("plugins that aren't installed are reported once, and odd options ignored", function()
+	write(
+		config .. "/lua/options.lua",
+		OPTIONS:format([[
+			{ "acme/nowhere", dependencies = { "acme/neither" } }, { "acme/absent", events = { "InsertEnter" } },
+			"acme/base", base = "acme/pillow",
+		]]):gsub("alhpa = {}", "sleepy = true")
+	)
+	start()
+	local said = lua("return vim.fn.execute('messages')")
+	has("Not installed: absent, neither, nowhere. Restart", said)
+	hasnt("E919", said)
+	has("the options for `sleepy` have to be a table, not a boolean", said)
+	eq(true, lua("return require('cryo').is_loaded('here')"))
+	lua("require('cryo.loader').emit('InsertEnter')")
+	eq(true, lua("return require('cryo').is_loaded('sleepy')"))
+	has("absent can't be loaded, as it isn't installed", S.notes())
+	open("modules")
+	has("blocked by neither", pane())
+	open("health")
+	has("2 modules are called base", pane())
+	keys("q")
+	write(config .. "/lua/options.lua", OPTIONS:format(""))
+end)
+
 test("updates: a plugin added by something else is used", function()
 	-- like cryo itself, which init.lua adds with vim.pack
 	commit("tool", "first")

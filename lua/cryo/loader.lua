@@ -183,6 +183,10 @@ local function blocked_by(m)
 	end
 end
 
+---@param m Cryo.LoadedModule
+---@return boolean
+local function is_installed(m) return vim.uv.fs_stat(spec.install_dir(spec.repo_name(m.path))) ~= nil end
+
 ---loads a module, reporting any error so that the other modules still load
 ---@param m Cryo.LoadedModule
 ---@param reason Cryo.LoadReason
@@ -202,6 +206,16 @@ local function load_module(m, reason)
 		log.add(("not loaded, as %s failed"):format(by), m.path, vim.log.levels.WARN)
 		announce("CryoLoad", { path = m.path, name = m.name, blocked = m.blocked })
 		return "blocked by " .. by
+	end
+
+	if m.missing and not is_installed(m) then
+		m.error = "it isn't installed"
+		log.add("not loaded, as " .. m.error, m.path, vim.log.levels.ERROR)
+		if M.timing.finish then -- at startup, all of them were reported at once
+			vim.notify(("%s can't be loaded, as %s"):format(m.name, m.error), vim.log.levels.ERROR)
+		end
+		announce("CryoLoad", { path = m.path, name = m.name, error = m.error })
+		return "not installed"
 	end
 
 	m.loaded = true
@@ -359,6 +373,17 @@ end
 ---@param opts Cryo.Config
 function M.setup(opts)
 	M.options = opts
+	local named = { cryo = true }
+	for _, m in pairs(M.modules) do
+		named[m.name] = true
+	end
+	for name in pairs(named) do
+		if opts[name] ~= nil and type(opts[name]) ~= "table" then
+			local message = "the options for `%s` have to be a table, not a %s, so they're ignored"
+			vim.notify(message:format(name, type(opts[name])), vim.log.levels.ERROR)
+			opts[name] = nil
+		end
+	end
 	local build = require("cryo.build")
 	if #M.remotes > 0 then
 		local packs = vim.tbl_map(function(path) return spec.pack_spec(path, M.modules[path].version) end, M.remotes)
@@ -366,8 +391,19 @@ function M.setup(opts)
 		-- a failed download shouldn't stop the modules that are installed
 		local suc, err = pcall(vim.pack.add, packs, { load = function() end })
 		if not suc then
-			log.add(tostring(err), nil, vim.log.levels.ERROR)
-			vim.notify(tostring(err), vim.log.levels.ERROR)
+			local missing = {}
+			for _, path in ipairs(M.remotes) do
+				local m = M.modules[path]
+				m.missing = not is_installed(m)
+				table.insert(missing, m.missing and m.name or nil)
+			end
+			table.sort(missing)
+			err = tostring(err)
+			if #missing > 0 then
+				err = ("%s\n\nNot installed: %s. Restart to try again."):format(err, table.concat(missing, ", "))
+			end
+			log.add(err, nil, vim.log.levels.ERROR)
+			vim.notify(err, vim.log.levels.ERROR)
 		end
 		build.before_load(view and view.building)
 		if view then
