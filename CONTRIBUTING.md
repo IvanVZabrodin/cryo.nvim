@@ -49,6 +49,8 @@ They don't use your config, plugins or network. `sandbox.lua` starts a second
 Neovim with a config, plugins and git repositories of its own, and drives it with
 real keys and clicks. Specs run at the same time, so each has its own sandbox.
 
+GitHub runs them too, on the oldest supported Neovim, the stable one and nightly.
+
 `ui_spec.lua` also runs the examples in `doc/cryo-ui.txt`, and checks that
 everything the library exports is mentioned there.
 
