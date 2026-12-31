@@ -1,4 +1,5 @@
 local ui = require("cryo.ui")
+local loader = require("cryo.loader")
 local pack = require("cryo.manager.pack")
 local info = require("cryo.manager.info")
 
@@ -340,6 +341,10 @@ function M.keys(app)
 						),
 						vim.log.levels.WARN
 					)
+				end
+				local why = loader.incomplete()
+				if why then
+					return app:notify("nothing is deleted: " .. why, vim.log.levels.WARN)
 				end
 				app:confirm(
 					"Remove " .. p.name,

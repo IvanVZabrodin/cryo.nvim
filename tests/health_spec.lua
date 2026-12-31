@@ -45,6 +45,58 @@ test("health: conflicting options, missing programs and a module's own checks", 
 	hasnt("no-such-c", pane())
 end)
 
+test("health: odd options and reports don't break it", function()
+	write(
+		config .. "/lua/mixed.lua",
+		[[return {
+			default_opts = { keys = { quit = "q" } },
+			setup = function() end,
+			health = function(add) add({ title = "no level" }); add({}); error("health broke") end,
+		}]]
+	)
+	write(
+		config .. "/lua/options.lua",
+		OPTIONS:format('mixed = { "mixed" },'):gsub("alhpa = {}", 'mixed = { keys = { "x", quitt = 1 } }')
+	)
+	start()
+	open("health")
+	has("mixed has no option `keys.quitt`", pane())
+	has("no level", pane())
+	has("mixed reports a problem", pane())
+	has("mixed could not be checked", pane())
+	keys("q")
+	lua("vim.cmd('checkhealth cryo')")
+	has("no level", lua("return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\\n')"))
+end)
+
+test("retrying: options aren't merged twice", function()
+	write(
+		config .. "/lua/joins.lua",
+		[[return {
+			default_opts = { list = { "default" } },
+			confmerge = function(a, b) a.list = vim.list_extend(a.list or {}, b.list or {}) return a end,
+			setup = function(o) _G.list = o.list; if not _G.fine then error("not yet") end end,
+		}]]
+	)
+	write(
+		config .. "/lua/options.lua",
+		OPTIONS:format('joins = { "joins" },'):gsub("alhpa = {}", 'joins = { list = { "mine" } }')
+	)
+	start()
+	lua("_G.fine = true; vim.cmd('Cryo load joins')")
+	eq({ "default", "mine" }, lua("return _G.list"))
+end)
+
+test("profile: only what was loaded at startup is remembered", function()
+	write(config .. "/lua/options.lua", OPTIONS:format('extra = { "acme/extra", events = { { "onload", "alpha" } } },'))
+	start()
+	lua("require('cryo.loader').emit('InsertEnter')")
+	eq(
+		{ "acme/alpha", "acme/base", "acme/extra", "here" },
+		lua("local r = vim.tbl_keys(require('cryo.history').current().modules); table.sort(r); return r")
+	)
+end)
+
 test("blocked: what needs a failed module waits until that works", function()
 	write(
 		config .. "/lua/options.lua",
@@ -130,6 +182,14 @@ test("setup: options that can't be read are reported, and :Cryo still works", fu
 	has("failed to load missing", lua("return vim.fn.execute('messages')"))
 	open("modules")
 	has("no modules match", pane())
+	keys("q")
+	-- everything only seems to be unused
+	lua("_G.notes = {}; vim.fn.confirm = function() error('asked') end; vim.cmd('Cryo clean')")
+	has("nothing is deleted", lua("return table.concat(_G.notes)"))
+	open("updates")
+	on("alpha")
+	keys("X")
+	eq(2, lua("return #_G.notes"))
 	keys("q")
 end)
 

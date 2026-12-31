@@ -26,8 +26,7 @@ function M.current()
 	end
 	local modules = {}
 	for path, m in pairs(loader.modules) do
-		-- what was loaded since then isn't part of startup
-		if m.loaded and m.reason.kind ~= "event" and m.reason.kind ~= "manual" then
+		if m.loaded and m.at_startup then
 			modules[path] = M.round((m.stats.find + m.stats.packadd + m.stats.setup) / 1e6)
 		end
 	end

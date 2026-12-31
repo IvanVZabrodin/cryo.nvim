@@ -145,6 +145,10 @@ function commands.restore(names)
 end
 
 function commands.clean()
+	local why = loader.incomplete()
+	if why then
+		return vim.notify("nothing is deleted: " .. why, vim.log.levels.WARN)
+	end
 	local pack = require("cryo.manager.pack")
 	local unused = vim.tbl_filter(function(p) return not p.used end, pack.list())
 	if #unused == 0 then

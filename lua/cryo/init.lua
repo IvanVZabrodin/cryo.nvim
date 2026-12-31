@@ -13,6 +13,7 @@ local function read(name)
 		return opts
 	end
 	local why = ok and "it has to return a table" or tostring(opts)
+	loader.unread = name .. " could not be read, so what it uses isn't known"
 	vim.notify(("failed to load %s: %s"):format(name, why), vim.log.levels.ERROR)
 	return {}
 end

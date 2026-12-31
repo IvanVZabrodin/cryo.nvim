@@ -80,9 +80,8 @@ updates		`c` downloads what's new without changing anything, then shows
 		builds a plugin again, `X` deletes one nothing uses.
 
 health		Likely mistakes: failed and blocked modules, options that are
-		misspelt or set twice, mappings with the same keys, missing
-		programs, failed builds, slower startups. Also available as
-		`:checkhealth cryo`.
+		misspelt or set twice, missing programs, failed builds, slower
+		startups. Also available as `:checkhealth cryo`.
 
 ==============================================================================
 3. FINDING A PROBLEM				*cryo-bisect* *:Cryo-bisect*

@@ -44,6 +44,16 @@ local function similar(word, known)
 	return best and #word > 3 and best_distance <= 2 and best or nil
 end
 
+---@param t table
+---@return string[] sorted; other keys can't be compared with these
+local function string_keys(t)
+	local res = vim.tbl_filter(function(key) return type(key) == "string" end, vim.tbl_keys(t))
+	table.sort(res)
+	return res
+end
+
+local ORDER = { error = 1, warn = 2, info = 3 }
+
 local checks = {}
 
 function checks.failed(add)
@@ -104,8 +114,8 @@ function checks.options(add)
 	for _, m in pairs(loader.modules) do
 		table.insert(names, m.name)
 	end
-	for key in vim.spairs(loader.options) do
-		if type(key) == "string" and key ~= "modules" and key ~= "cryo" and not vim.list_contains(names, key) then
+	for _, key in ipairs(string_keys(loader.options)) do
+		if key ~= "modules" and key ~= "cryo" and not vim.list_contains(names, key) then
 			local path = loader.names[key]
 			local meant = path and data.name(path) or similar(key, names)
 			add({
@@ -121,13 +131,12 @@ function checks.options(add)
 		if type(opts) ~= "table" or type(defaults) ~= "table" or vim.islist(defaults) then
 			return
 		end
-		for key, value in vim.spairs(opts) do
+		for _, key in ipairs(string_keys(opts)) do
 			local path = vim.list_extend(vim.list_slice(keys), { key })
 			if defaults[key] ~= nil then
-				compare(m, value, defaults[key], path)
-			elseif type(key) == "string" then
-				local meant =
-					similar(key, vim.tbl_filter(function(k) return type(k) == "string" end, vim.tbl_keys(defaults)))
+				compare(m, opts[key], defaults[key], path)
+			else
+				local meant = similar(key, string_keys(defaults))
 				if meant then
 					add({
 						level = "warn",
@@ -265,10 +274,20 @@ function checks.modules(add)
 	for _, m in ipairs(data.modules()) do
 		local module = m.loaded and m.module and package.loaded[m.module]
 		if type(module) == "table" and type(module.health) == "function" then
-			local ok, err = pcall(module.health, function(problem)
-				problem.module = problem.module or m
-				add(problem)
-			end, data.final_options(m))
+			local ok, err = pcall(
+				module.health,
+				function(problem)
+					add({
+						level = ORDER[problem.level] and problem.level or "warn",
+						title = tostring(problem.title or m.name .. " reports a problem"),
+						detail = tostring(problem.detail or ""),
+						module = problem.module or m,
+						option = problem.option,
+						tab = problem.tab,
+					})
+				end,
+				data.final_options(m)
+			)
 			if not ok then
 				add({ level = "error", title = m.name .. " could not be checked", detail = tostring(err), module = m })
 			end
@@ -277,6 +296,9 @@ function checks.modules(add)
 end
 
 function checks.unused(add)
+	if loader.incomplete() then
+		return -- everything may seem to be
+	end
 	local ok, packs = pcall(function() return require("cryo.manager.pack").list() end)
 	if not ok then
 		return add({ level = "error", title = "Could not list the installed plugins", detail = tostring(packs) })
@@ -303,13 +325,15 @@ function checks.git(add)
 	end
 end
 
-local ORDER = { error = 1, warn = 2, info = 3 }
-
 ---@return Cryo.Problem[] most serious first
 function M.check()
 	local res = {}
-	for _, check in vim.spairs(checks) do
-		check(function(problem) table.insert(res, problem) end)
+	local function add(problem) table.insert(res, problem) end
+	for name, check in vim.spairs(checks) do
+		local ok, err = pcall(check, add)
+		if not ok then
+			add({ level = "error", title = ("The check for %s failed"):format(name), detail = tostring(err) })
+		end
 	end
 	table.sort(res, function(a, b)
 		if a.level ~= b.level then
