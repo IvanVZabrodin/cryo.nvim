@@ -219,7 +219,7 @@ local function load_module(m, reason)
 		return "already loaded"
 	end
 
-	m.error = nil
+	m.error = m.clash and m.error or nil
 	m.reason = reason
 	m.blocked = blocked_by(m)
 	if m.blocked then
@@ -229,14 +229,14 @@ local function load_module(m, reason)
 		return "blocked by " .. by
 	end
 
-	if m.missing and not is_installed(m) then
-		m.error = "it isn't installed"
+	if m.clash or m.missing and not is_installed(m) then
+		m.error = m.error or "it isn't installed"
 		log.add("not loaded, as " .. m.error, m.path, vim.log.levels.ERROR)
-		if M.timing.finish then -- at startup, all of them were reported at once
+		if M.timing.finish then -- at startup, this was already reported
 			vim.notify(("%s can't be loaded, as %s"):format(m.name, m.error), vim.log.levels.ERROR)
 		end
 		announce("CryoLoad", { path = m.path, name = m.name, error = m.error })
-		return "not installed"
+		return m.clash and "same folder as " .. m.clash or "not installed"
 	end
 
 	m.loaded = true

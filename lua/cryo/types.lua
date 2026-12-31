@@ -132,5 +132,6 @@
 ---@field reason Cryo.LoadReason?
 ---@field order integer? How many modules were loaded before it, plus one
 ---@field waits_in_vain string? Why something it waits for can't happen
+---@field clash string? Path of the module whose plugin has the same folder, so this one can't be used
 ---@field missing boolean? Whether installing it failed
 ---@field error string?

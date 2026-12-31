@@ -39,7 +39,7 @@ end
 ---@return Cryo.LoadedModule?
 local function find(name)
 	for path, m in pairs(loader.modules) do
-		if (m.dir or spec.is_remote(path)) and spec.repo_name(path) == name then
+		if not m.clash and (m.dir or spec.is_remote(path)) and spec.repo_name(path) == name then
 			return m
 		end
 	end

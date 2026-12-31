@@ -40,7 +40,7 @@ local TIMEOUT = 60000
 function M.list()
 	local by_name = {}
 	for path, m in pairs(loader.modules) do
-		if m.dir or spec.is_remote(path) then
+		if not m.clash and (m.dir or spec.is_remote(path)) then
 			by_name[spec.repo_name(path)] = m
 		end
 	end

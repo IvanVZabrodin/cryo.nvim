@@ -254,6 +254,29 @@ test("plugins that aren't installed are reported once, and odd options ignored",
 	write(config .. "/lua/options.lua", OPTIONS:format(""))
 end)
 
+test("of two plugins with the same folder, one is used", function()
+	write(
+		config .. "/lua/options.lua",
+		OPTIONS:format(
+			[[{ "acme/pillow", dependencies = { "aaa/extra" } }, "acme/extra", { "zzz/extra", cmd = "Zzz" },]]
+		)
+	)
+	start()
+	local said = lua("return vim.fn.execute('messages')")
+	has("aaa/extra can't be used, as its folder would be `extra`, like that of acme/extra", said)
+	hasnt("Conflicting", said)
+	eq(
+		{ true, false, "aaa/extra" },
+		lua([[local m = require('cryo.loader').modules
+			return { m['acme/extra'].loaded, m['aaa/extra'].loaded, m['acme/pillow'].blocked }]])
+	)
+	lua("vim.cmd('Zzz')")
+	has("same folder as acme/extra", S.notes())
+	write(config .. "/lua/options.lua", OPTIONS:format(""))
+	start()
+	lua("vim.pack.del({ 'extra' })") -- which would be offered for removal later
+end)
+
 test("updates: a plugin added by something else is used", function()
 	-- like cryo itself, which init.lua adds with vim.pack
 	commit("tool", "first")

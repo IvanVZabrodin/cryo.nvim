@@ -70,6 +70,35 @@ local function report_unknown(m, names)
 	end
 end
 
+---Leaves out plugins that would be installed in the folder of another one
+---@param modules table<string, Cryo.LoadedModule>
+---@param remotes string[] paths
+---@return string[] paths
+local function without_clashes(modules, remotes)
+	-- one that's already in use comes first, then those the user asked for themselves
+	local function rank(path) return modules[path].module and 1 or modules[path].only_nested and 3 or 2 end
+	table.sort(remotes, function(a, b)
+		if rank(a) ~= rank(b) then
+			return rank(a) < rank(b)
+		end
+		return a < b
+	end)
+	local by_name, res = {}, {}
+	for _, path in ipairs(remotes) do
+		local name = spec_of.repo_name(path)
+		if by_name[name] then
+			local m = modules[path]
+			m.clash = by_name[name]
+			m.error = ("its folder would be `%s`, like that of %s"):format(name, m.clash)
+			vim.notify(("%s can't be used, as %s"):format(path, m.error), vim.log.levels.ERROR)
+		else
+			by_name[name] = path
+			table.insert(res, path)
+		end
+	end
+	return res
+end
+
 ---@class Cryo.Hint
 ---@field cryo boolean?
 ---@field modnames string?
@@ -513,7 +542,7 @@ function M.parse(specs, origin)
 			table.insert(remotes, path)
 		end
 	end
-	return modules, remotes, names
+	return modules, without_clashes(modules, remotes), names
 end
 
 return M
