@@ -242,11 +242,11 @@ function M.parse(specs, origin)
 	function register(list, owner)
 		for name, spec in pairs(list) do
 			spec = spec_of.normalize(spec)
-			local written_path = spec_of.path(spec)
-			if not written_path then
+			local short_path, written_path = spec_of.path(spec)
+			if not short_path or not written_path then
 				goto continue -- already reported by collect_names
 			end
-			local path = spec_of.resolve(written_path, names)
+			local path = spec_of.resolve(short_path, names)
 			local named = type(name) == "string"
 			local cryomod = cryomods[path] or nil
 

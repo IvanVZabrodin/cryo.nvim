@@ -76,7 +76,7 @@ lua_ls find them: >lua
 ==============================================================================
 2. MODULES						*cryo-modules*
 
-A module is a plugin from GitHub, or a Lua module of your own. The options have
+A module is a plugin, or a Lua module of your own. The options have
 those to load under `modules`, and their options under their names: >lua
 
 	return {
@@ -95,7 +95,9 @@ those to load under `modules`, and their options under their names: >lua
 		tree = { window = { width = 30 } },
 	}
 <
-Anything with a "/" is a plugin. A module can be referred to by its path, by its
+A path like "user/repo" is a plugin from GitHub. For those from elsewhere, use the
+whole address: "https://codeberg.org/user/repo" or "git@host:user/repo". Anything
+else is a Lua module. A module can be referred to by its path, by its
 name, or by the last part of its path without ".nvim": "todo-comments".
 
 ------------------------------------------------------------------------------

@@ -78,6 +78,34 @@ test("a disabled module and its dependencies aren't installed", function()
 	eq({}, remotes)
 end)
 
+test("plugins can come from anywhere", function()
+	local mods, remotes, names = parse.parse({
+		{ "https://codeberg.org/acme/thing.nvim.git" },
+		{ "git@gitlab.com:acme/private.nvim" },
+		{ "https://github.com/acme/one.git/", opts = { a = 1 } },
+		{ "acme/one", opts = { b = 2 } },
+	})
+	local thing = mods["https://codeberg.org/acme/thing.nvim.git"]
+	eq({ "thing", { "thing", "thing.nvim" } }, { thing.name, thing.modnames })
+	eq(true, thing.refs["https://codeberg.org/acme/thing.nvim.git"])
+	eq("git@gitlab.com:acme/private.nvim", spec.resolve("private", names))
+	eq({ a = 1, b = 2 }, mods["acme/one"].opts)
+	table.sort(remotes)
+	eq({ "acme/one", "git@gitlab.com:acme/private.nvim", "https://codeberg.org/acme/thing.nvim.git" }, remotes)
+	eq("https://codeberg.org/acme/thing.nvim.git", spec.pack_spec(thing.path).src)
+end)
+
+test("web pages are found for each host", function()
+	local pack = require("cryo.manager.pack")
+	local function url(src, commit) return pack.url({ name = "none", src = src }, commit) end
+	local commit = { hash = "abc" }
+	eq("https://github.com/a/b/commit/abc", url("https://github.com/a/b.git", commit))
+	eq("https://gitlab.com/a/c/b/-/commit/abc", url("git@gitlab.com:a/c/b.git", commit))
+	eq("https://gitlab.com/a/b", url("https://gitlab.com/a/b"))
+	eq("https://codeberg.org/a/b/commit/abc", url("ssh://git@codeberg.org:22/a/b", commit))
+	eq("https://git.example.org/a/b", url("ssh://git@git.example.org/a/b", commit))
+end)
+
 test("a branch can be given in both ways", function()
 	local mods = parse.parse({
 		{ "acme/one", branch = "dev" },

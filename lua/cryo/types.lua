@@ -15,7 +15,7 @@
 ---@alias Cryo.Event string | { [1]: Cryo.EventType, [2]: string | string[] }
 
 ---@class Cryo.Spec
----@field [1] string? Short for `path`
+---@field [1] string? Short for `path`: "user/repo" on GitHub, the address of another repository, or a Lua module
 ---@field enabled boolean?
 ---@field path (string | Cryo.Path)?
 ---@field branch string? The git branch to install from

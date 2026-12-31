@@ -1,11 +1,19 @@
 -- What a single module spec means: its path, names, version and events
 local M = {}
 
----Whether a module is a git repository rather than a Lua module: its path has
----exactly one /, as more would make it a path to a file
+---Whether a path is an address git can use by itself, and not a repository on GitHub
+---@param path string
+---@return boolean
+local function is_address(path) return path:find("^%w[%w+.-]*://") ~= nil or path:find("^[%w._-]+@[%w._-]+:.") ~= nil end
+
+---Whether a module is a git repository rather than a Lua module: its path is an
+---address or has exactly one /, as more would make it a path to a file
 ---@param path string
 ---@return boolean
 function M.is_remote(path)
+	if is_address(path) then
+		return true
+	end
 	local _, slashes = path:gsub("/", "")
 	return slashes == 1
 end
@@ -13,7 +21,7 @@ end
 ---The part after the last /, which is also the folder a plugin is installed in
 ---@param path string
 ---@return string
-function M.repo_name(path) return path:match("([^/]+)$") end
+function M.repo_name(path) return (path:match("([^/]+)$"):gsub("%.git$", "")) end
 
 ---@param path string
 ---@return string
@@ -34,12 +42,23 @@ function M.normalize(spec) return type(spec) == "table" and spec or { path = spe
 
 ---@param spec Cryo.Spec
 ---@return string? path nil if it has none
+---@return string? written the same as it's written in the spec
 function M.path(spec)
-	local path = spec[1] or spec.path
-	if type(path) == "table" then
-		path = path[1]
+	local written = spec[1] or spec.path
+	if type(written) == "table" then
+		written = written[1]
 	end
-	return type(path) == "string" and path ~= "" and path or nil
+	if type(written) ~= "string" or not written:find("[^/]") then
+		return nil
+	end
+	local path = written
+	if is_address(path) then
+		path = path:gsub("/+$", "")
+		-- so that it's the same module as one mentioned the short way
+		local short = path:match("^https?://github%.com/([^/]+/[^/]+)$")
+		path = short and short:gsub("%.git$", "") or path
+	end
+	return path, written
 end
 
 ---@param value any what was given for a field that takes a list
@@ -84,7 +103,9 @@ function M.is_enabled(spec) return spec.enabled ~= false end
 ---@param path string
 ---@param version (string | vim.VersionRange)? a branch, tag, commit or range
 ---@return vim.pack.Spec
-function M.pack_spec(path, version) return { src = "https://github.com/" .. path, version = version } end
+function M.pack_spec(path, version)
+	return { src = is_address(path) and path or "https://github.com/" .. path, version = version }
+end
 
 ---Fields saying which version of a plugin to use, the most exact first
 M.VERSION_FIELDS = { "commit", "tag", "version", "branch" }

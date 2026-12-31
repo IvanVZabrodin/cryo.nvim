@@ -68,6 +68,9 @@ A few of the fields a module can have:
 
 `:help cryo-module-fields` has all of them.
 
+`"user/repo"` is a plugin from GitHub. For other hosts, use the whole address, like
+`"https://codeberg.org/user/repo"`.
+
 A Lua module can bring its own defaults and dependencies:
 
 ```lua

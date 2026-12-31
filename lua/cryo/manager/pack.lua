@@ -316,19 +316,35 @@ function M.diff(pack, commit, callback)
 	git(vim.list_extend(args, { "--stat", "--patch", "--no-color", "--no-ext-diff" }), pack.path, callback)
 end
 
----A web page about a plugin, an update to it, or a commit
+---What comes before "/commit/" on hosts that have such pages, by a part of their name
+local PAGES = { github = "", gitlab = "/-", codeberg = "", gitea = "", forgejo = "" }
+
+---A web page about a plugin, an update to it, or a commit. Only about the plugin if
+---nothing else is known about its host.
 ---@param pack Cryo.Pack
 ---@param commit Cryo.Commit?
 ---@return string
 function M.url(pack, commit)
-	local url = pack.src:gsub("%.git$", "")
+	local url = pack.src:gsub("/+$", ""):gsub("%.git$", "")
+	-- addresses for SSH, whose port says nothing about the website
+	url = url:gsub("^ssh://", ""):gsub("^[%w._-]+@([%w._-]+):%d+/", "https://%1/")
+	url = url:gsub("^[%w._-]+@([%w._-]+)[:/]", "https://%1/")
+	local host = (url:match("^https?://([^/]+)") or ""):lower()
+	local pages
+	for part, before in pairs(PAGES) do
+		pages = host:find(part, 1, true) and before or pages
+	end
+	if not pages then
+		return url
+	end
+	url = url .. pages
 	local state = M.states[pack.name]
 	if commit then
 		return url .. "/commit/" .. commit.hash
 	elseif state and state.status == "behind" then
 		return ("%s/compare/%s...%s"):format(url, state.head, state.target)
 	end
-	return url
+	return url:sub(1, #url - #pages)
 end
 
 ---@param pack Cryo.Pack

@@ -141,6 +141,21 @@ test("a cryo plugin that can't be downloaded doesn't stop the others", function(
 	lua("vim.pack.del({ 'plain' })")
 end)
 
+test("a plugin from another host is installed and updated", function()
+	commit("elsewhere", "first")
+	local src = "file://" .. box .. "/remotes/acme/elsewhere"
+	write(config .. "/lua/options.lua", OPTIONS:format(('{ "%s", opts = { x = 1 } },'):format(src)))
+	start()
+	eq({ x = 1 }, lua("return _G.got.elsewhere"))
+	commit("elsewhere", "second")
+	lua("vim.cmd('Cryo update elsewhere')")
+	S.wait("return require('cryo.manager.pack').checking() == 0")
+	eq("second", read(S.plugin("elsewhere") .. "/version"))
+	write(config .. "/lua/options.lua", OPTIONS:format(""))
+	start()
+	lua("vim.pack.del({ 'elsewhere' })")
+end)
+
 test("updates: a plugin added by something else is used", function()
 	-- like cryo itself, which init.lua adds with vim.pack
 	commit("tool", "first")
