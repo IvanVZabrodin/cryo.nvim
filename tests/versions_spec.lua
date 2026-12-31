@@ -216,4 +216,33 @@ test("builds: run before loading and after updating, and failures are remembered
 	eq("one\none\n", read(plugin("sleepy") .. "/built"))
 end)
 
+test("builds: what was updated in safe mode still has to be built", function()
+	commit("sleepy", "third")
+	S.env.CRYO_SAFE = "1"
+	start()
+	S.env.CRYO_SAFE = nil
+	cryo("update sleepy")
+	wait(IDLE)
+	start()
+	open("health")
+	on("sleepy isn't built")
+	has("safe mode", pane("detail"))
+	keys("q")
+	cryo("build")
+	wait("return next(require('cryo.build').unfinished()) == nil")
+	eq("one\none\none\n", read(plugin("sleepy") .. "/built"))
+end)
+
+test("builds: a failure is forgotten once there's no build anymore", function()
+	options('{ "acme/base", build = "exit 1" }')
+	start()
+	cryo("build base")
+	wait("return next(require('cryo.build').unfinished()) ~= nil")
+	options('"acme/base"')
+	start()
+	open("health")
+	hasnt("base isn't built", pane())
+	keys("q")
+end)
+
 S.finish()

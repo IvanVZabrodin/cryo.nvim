@@ -20,13 +20,10 @@ local installed = {}
 ---@type table<string, integer>
 local remaining = {}
 
----@return table<string, { error: string? }> by plugin name
-function M.unfinished() return state.read(M.path) or {} end
-
 ---@param name string
 ---@param result { error: string? }? nil if it has been built
 local function remember(name, result)
-	local all = M.unfinished()
+	local all = state.read(M.path) or {}
 	if all[name] == nil and result == nil then
 		return
 	end
@@ -46,6 +43,28 @@ local function find(name)
 			return m
 		end
 	end
+end
+
+---@return table<string, { error: string? }> by plugin name, without those that no longer have a `build`
+function M.unfinished()
+	local res = {}
+	for name, result in pairs(state.read(M.path) or {}) do
+		local m = find(name)
+		res[name] = m and m.build and result or nil
+	end
+	return res
+end
+
+---Keeps in mind that a plugin has to be built once it's on again
+---@param name string
+---@return boolean off
+local function postpone(name)
+	local m = find(name)
+	if not (m and m.build and m.excluded) then
+		return false
+	end
+	remember(name, { error = ("It was installed or updated while turned off by %s."):format(m.excluded) })
+	return true
 end
 
 local function plugin_dir(m) return spec.install_dir(spec.repo_name(m.path)) end
@@ -156,7 +175,11 @@ function M.watch()
 			elseif installed then
 				table.insert(installed, name)
 			else
-				vim.schedule(function() M.run({ name }) end)
+				vim.schedule(function()
+					if not postpone(name) then
+						M.run({ name })
+					end
+				end)
 			end
 		end,
 	})
@@ -168,7 +191,7 @@ function M.before_load(on_start)
 	local list = {}
 	for _, name in ipairs(installed or {}) do
 		local m = find(name)
-		if m and m.build and m.enabled then
+		if not postpone(name) and m and m.build and m.enabled then
 			table.insert(list, m)
 		end
 	end
