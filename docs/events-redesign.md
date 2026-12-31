@@ -1,7 +1,8 @@
 # Redesigning module events
 
-A plan. Nothing in here is implemented, except for replaying autocommand events
-(`lua/cryo/replay.lua`), which it builds on.
+A plan, of which steps 1 and 2 are done: see `lua/cryo/triggers/`. What's below is how
+it was planned. In the code, a kind has `parse`, `arm`, `disarm` and `simulate`;
+`arm` also does what comes after loading, and the `id` is what's shown.
 
 ## What's wrong now
 
@@ -99,10 +100,10 @@ A `def` of `<CMD>Telescope ...` works without `load`, as soon as the module has
 
 Each one leaves everything working, with tests passing.
 
-1. **Registry, same syntax.** Move the existing kinds into `lua/cryo/triggers/`, make
+1. **Registry, same syntax.** (done) Move the existing kinds into `lua/cryo/triggers/`, make
    `m.events` a list of triggers, and have `:Cryo` use `label` and `simulate`. No
    change for users. Removes every `vim.startswith(event, ":")`.
-2. **New fields** `cmd`, `ft`, `after`, `keys`. The old forms in `events` still work,
+2. **New fields** `cmd`, `ft`, `after`, `keys`. (done) The old forms in `events` still work,
    and the health tab says how to write them now.
 3. **Rearming, `when`, and errors for unknown events.** Bare strings that aren't
    events stop turning into commands.

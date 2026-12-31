@@ -141,4 +141,65 @@ test("manager: animations end up in the same place", function()
 	eq("", lua("return vim.v.errmsg"))
 end)
 
+test("keys: load what makes the mapping, and are typed again", function()
+	S.write(
+		S.config .. "/lua/mapper.lua",
+		[[return { setup = function()
+			_G.loads = (_G.loads or 0) + 1
+			vim.keymap.set("n", "<leader>x", function() _G.hit = { vim.v.count, vim.v.register } end)
+			vim.keymap.set("i", "<C-p>", "typed")
+			vim.keymap.set("x", "<leader>y", function() _G.visual = vim.fn.mode() end)
+			vim.keymap.set("o", "ax", "<Cmd>normal! viw<CR>")
+			vim.keymap.set("n", "gc", "<Cmd>let g:gc = 'new'<CR>")
+		end }]]
+	)
+	local function begin()
+		S.write(
+			S.config .. "/lua/options.lua",
+			[[
+			vim.g.mapleader = " "
+			vim.keymap.set("n", "gz", "<Cmd>let g:gz = 'old'<CR>")
+			return { modules = { { "mapper", keys = {
+				"<leader>x", { "<C-p>", mode = "i" }, { "<leader>y", mode = "x" }, { "ax", mode = "o" }, "gz", "gn", "gc",
+			} } } }]]
+		)
+		start()
+		eq(vim.NIL, lua("return _G.loads"))
+	end
+	begin()
+	keys('"a3 x')
+	eq({ 3, "a" }, lua("return _G.hit"))
+	keys(" x")
+	eq({ { 0, '"' }, 1 }, lua("return { _G.hit, _G.loads }"))
+	begin()
+	keys("i<C-p>!<Esc>")
+	eq("typed!", lua("return vim.api.nvim_get_current_line()"))
+	begin()
+	keys("v y<Esc>")
+	eq("v", lua("return _G.visual"))
+	begin()
+	lua("vim.api.nvim_set_current_line('one two')")
+	keys("dax")
+	eq(" two", lua("return vim.api.nvim_get_current_line()"))
+	begin()
+	keys("gz") -- was there before, and isn't replaced
+	eq({ "old", 1 }, lua("return { vim.g.gz, _G.loads }"))
+	begin()
+	keys("gc")
+	eq("new", lua("return vim.g.gc"))
+	begin()
+	keys("gn") -- the plugin has no such mapping
+	S.has("mapper has no mapping for gn", S.notes())
+	begin()
+	open("events")
+	has("keys <Space>x", pane())
+	on("keys <Space>x")
+	keys("Fy")
+	S.has("load it instead", S.notes())
+	keys("q")
+	begin()
+	lua("vim.cmd('Cryo load mapper')")
+	eq("", lua("return vim.fn.maparg('gn', 'n')"))
+end)
+
 S.finish()

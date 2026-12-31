@@ -254,6 +254,41 @@ test("events are written in one way", function()
 	eq(1, #messages)
 end)
 
+test("each kind of trigger has a field", function()
+	vim.g.mapleader = " "
+	local mods
+	local messages = notifications(
+		function()
+			mods = parse.parse({
+				{ "acme/dap" },
+				{
+					"acme/new",
+					cmd = "Glance",
+					ft = { "c", "cpp" },
+					after = "dap",
+					keys = { "<leader>x", { "<C-p>", mode = { "i", "x" } } },
+				},
+				{ "acme/one", keys = { "gc", mode = "o" } },
+				{ "acme/bad", cmd = "lower", ft = "", keys = { { "a", "b" }, { "c", mode = "q" } } },
+				{ "acme/old", events = { "InsertEnter", "Foo", "Bar", { "ft", "c" }, "dap" } },
+			})
+		end
+	)
+	eq({
+		":Glance",
+		"FileType c",
+		"FileType cpp",
+		"keys <Space>x",
+		"keys <C-P> (i)",
+		"keys <C-P> (x)",
+		"after acme/dap",
+	}, ids(mods["acme/new"]))
+	eq({ "keys gc (o)" }, ids(mods["acme/one"]))
+	eq({ {}, {} }, { mods["acme/new"].old_events, ids(mods["acme/bad"]) })
+	eq(4, #messages)
+	eq({ cmd = { "Foo", "Bar" }, ft = { "c" }, after = { "dap" } }, mods["acme/old"].old_events)
+end)
+
 test("a Lua module that isn't a cryo module isn't required early", function()
 	package.preload["plain"] = function() error("required") end
 	local mods = parse.parse({ { "plain", cryo = false } })

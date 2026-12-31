@@ -123,9 +123,10 @@ FIELDS							*cryo-module-fields*
 			mentioned elsewhere.
 	submodules	Modules that come with this one, but are loaded on
 			their own terms.
-	events		What to load it on, see |cryo-module-events|.
+	events, cmd, ft, keys, after
+			What to load it on, see |cryo-module-events|.
 	lazy		`true` to not load it at startup, `false` to do so even
-			if it has `events` or is nested.
+			if it waits for something or is nested.
 	priority	Higher ones are loaded first, 0 by default. What a
 			module depends on gets at least the same priority.
 	forgive		`true` to not complain if it can't be found.
@@ -138,19 +139,36 @@ see |cryo-types|.
 ------------------------------------------------------------------------------
 EVENTS						*cryo-module-events*
 
-Each of a module's `events` is one of these. The first that happens loads it.
+A module with any of these fields waits until one of them happens. Each takes a
+single one or a list: >lua
 
-	{ "aucmd", "InsertEnter" }	an autocommand event, optionally with a
-					pattern, like "User Foo"
-	{ "ft", "markdown" }		a filetype
-	{ "cmd", "Glance" }		a user command, which exists from the start
-					and is run after loading
-	{ "onload", "nvim-dap" }	another module was loaded
+	{
+		"nvim-telescope/telescope.nvim",
+		cmd = "Telescope",
+		keys = { "<leader>ff", { "<C-p>", mode = "i" } },
+		ft = { "c", "cpp" },
+		events = { "InsertEnter", "User Foo" },
+		after = "nvim-dap",
+	}
+<
+	cmd		A user command, which exists from the start and is run
+			after loading.
+	keys		Mappings the plugin makes itself. Until then, the keys
+			load it and are typed again. In a table, `mode` can be
+			one or more of "n" (the default), "v", "x", "s", "o",
+			"i", "c" and "t", and `desc` describes it.
+	ft		A filetype.
+	events		An autocommand event, optionally with a pattern.
+	after		Another module, once that was loaded. It doesn't load
+			that module, unlike `dependencies`.
 
-The second item can be a list. Only a string will do in most cases: it's an
-autocommand event if there is one called that, otherwise a module, and otherwise
-a command. `:Cryo` shows them as "FileType markdown", ":Glance" and "after
-mfussenegger/nvim-dap".
+`:Cryo` shows them as ":Telescope", "keys <C-P> (i)", "FileType c", "User Foo" and
+"after mfussenegger/nvim-dap".
+
+`events` can also have the other kinds, as there were no fields for them before:
+`{ "cmd", "Glance" }`, `{ "ft", "markdown" }`, `{ "onload", "nvim-dap" }`, or a
+string that isn't an autocommand event, for a module or else a command. The health
+tab of `:Cryo` shows how to write those now.
 
 A module also gets the autocommand event it was loaded on: once it's loaded, the
 autocommands it added for that event are run. So a formatter can be loaded on
@@ -216,7 +234,7 @@ stop the others, except for modules that have it in their `dependencies`: those
 are blocked, and are loaded once it works. The error is shown in the log tab of
 `:Cryo`, where it can be retried.
 
-Not loaded right away are modules with `events`, and those that are only nested
+Not loaded right away are modules that wait for something, and those that are only nested
 in others. As a dependency is loaded together with what needs it, its events have
 no effect. Put it under `submodules` if it can wait.
 
@@ -240,8 +258,8 @@ A Lua module in the config can describe itself, with any of these fields: >lua
 
 	return M
 <
-`dependencies`, `dependors`, `submodules`, `events`, `executables` and `lazy` are
-the same as in |cryo-module-fields|. There is also
+`dependencies`, `dependors`, `submodules`, `executables`, `lazy`, and `events`,
+`cmd`, `ft`, `keys` and `after` are the same as in |cryo-module-fields|. There is also
 
 	name		Another name for it.
 	health		function(add, opts), called by the health tab of `:Cryo`.

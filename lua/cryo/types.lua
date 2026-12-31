@@ -11,8 +11,11 @@
 ---| "cmd" # A user command
 ---| "onload" # After another module has loaded
 ---| "ft" # A filetype
----A plain string is an autocommand event if there is one, else a module, else a command
+---An autocommand event, optionally with a pattern. The other kinds are how `cmd`, `ft`
+---and `after` used to be written: a table, or a string that is a module or else a command.
 ---@alias Cryo.Event string | { [1]: Cryo.EventType, [2]: string | string[] }
+
+---@alias Cryo.Keys string | { [1]: string, mode: (string | string[])?, desc: string? }
 
 ---@class Cryo.Spec
 ---@field [1] string? Short for `path`: "user/repo" on GitHub, the address of another repository, or a Lua module
@@ -35,6 +38,10 @@
 ---@field forgive boolean?
 ---@field lazy boolean?
 ---@field events (Cryo.Event[] | string)?
+---@field cmd (string[] | string)? User commands to load it on
+---@field ft (string[] | string)? Filetypes to load it on
+---@field keys (Cryo.Keys[] | Cryo.Keys)? Mappings it makes itself, to load it on
+---@field after (string[] | string)? Modules to load it after, once those are loaded
 ---@field cryo boolean? Whether the module can be loaded as a cryo module (or must be just a normal one)
 
 ---@alias Cryo.Specs table<string | number, Cryo.Spec | string>
@@ -62,6 +69,10 @@
 ---@field submodules (Cryo.Specs | string)?
 ---@field default_opts table?
 ---@field events (Cryo.Event[] | string)?
+---@field cmd (string[] | string)?
+---@field ft (string[] | string)?
+---@field keys (Cryo.Keys[] | Cryo.Keys)?
+---@field after (string[] | string)?
 ---@field lazy boolean?
 ---@field name string? Another name for the module
 ---@field executables ((string | string[])[] | string)? Programs it needs; in a nested list, any of them will do
@@ -98,7 +109,8 @@
 ---@field dependencies string[] paths
 ---@field dependors string[] paths
 ---@field submodules string[] paths
----@field events Cryo.Trigger[]
+---@field events Cryo.Trigger[] What it waits for, from `events` and the fields of other triggers
+---@field old_events table<string, string[]> What was in `events`, by the field it belongs in
 ---@field refs table<string, boolean> Everything it's called somewhere
 ---@field confmerge fun(a: table, b: table): table
 ---@field default_opts table?

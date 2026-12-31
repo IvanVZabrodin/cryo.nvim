@@ -104,7 +104,7 @@ local function fire(app, trigger)
 		return app:notify("the window behind this one is gone", vim.log.levels.WARN)
 	end
 	if not simulate then
-		return app:notify("this happens when that module loads, so load it instead", vim.log.levels.WARN)
+		return app:notify("this can only happen by itself, so load it instead", vim.log.levels.WARN)
 	end
 	local buf = vim.api.nvim_win_get_buf(win)
 	local ok, err = pcall(vim.api.nvim_win_call, win, function() simulate(trigger, buf) end)

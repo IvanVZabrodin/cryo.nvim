@@ -37,7 +37,7 @@ function M.parse(specs, origin)
 	specs = spec_of.list(specs)
 	local modules = {} ---@type table<string, Cryo.LoadedModule>
 	---what's only needed until `finish`, by path
-	local drafts = {} ---@type table<string, { named: boolean, dependencies: Cryo.Specs, dependors: Cryo.Specs, submodules: Cryo.Specs }>
+	local drafts = {} ---@type table<string, { named: boolean, dependencies: Cryo.Specs, dependors: Cryo.Specs, submodules: Cryo.Specs, events: { field: string, value: any }[] }>
 	local names = {} ---@type table<string, string> names to paths, or to other names
 	local mentioned = {} ---@type table<string, string> like names, without those that were derived from a path
 	---what's needed to require a module, by path
@@ -207,12 +207,13 @@ function M.parse(specs, origin)
 				priority = 0,
 				opts = {},
 				events = {},
+				old_events = {},
 				executables = {},
 				refs = {},
 				sources = {},
 				only_nested = true,
 			}, fields)
-			drafts[path] = { named = false, dependencies = {}, dependors = {}, submodules = {} }
+			drafts[path] = { named = false, dependencies = {}, dependors = {}, submodules = {}, events = {} }
 		end
 		return modules[path]
 	end
@@ -232,7 +233,15 @@ function M.parse(specs, origin)
 		end
 		vim.list_extend(draft.dependors, vim.tbl_values(known))
 		vim.list_extend(draft.submodules, spec_of.list(spec.submodules))
-		vim.list_extend(m.events, spec_of.list(spec.events))
+		for _, field in ipairs({ "events", "cmd", "ft", "keys", "after" }) do
+			local list = spec_of.list(spec[field])
+			if field == "keys" and list.mode then
+				list = { list } -- a single one with a mode, rather than a list
+			end
+			for _, value in ipairs(list) do
+				table.insert(draft.events, { field = field, value = value })
+			end
+		end
 		vim.list_extend(m.executables, spec_of.list(spec.executables))
 		for _, list in ipairs({ spec_of.list(spec.dependencies), known, spec_of.list(spec.submodules) }) do
 			register(list, { by = m.path, file = file })
@@ -362,16 +371,25 @@ function M.parse(specs, origin)
 		m.dependors = resolve_list(drafts[path].dependors)
 		m.submodules = resolve_list(drafts[path].submodules)
 
-		local events = {}
-		for _, event in ipairs(m.events) do
-			local parsed = triggers.parse(event, { names = names, modules = modules })
-			if parsed then
-				vim.list_extend(events, parsed)
+		local ctx = { names = names, modules = modules }
+		for _, event in ipairs(drafts[path].events) do
+			local parsed, better, values
+			if event.field == "events" then
+				parsed, better, values = triggers.parse_event(event.value, ctx)
 			else
-				vim.notify(("invalid event for module %s: %s"):format(m.name, vim.inspect(event)), vim.log.levels.WARN)
+				parsed = triggers.parse(event.field, event.value, ctx)
+			end
+			vim.list_extend(m.events, parsed or {})
+			if better then
+				m.old_events[better] = vim.list_extend(m.old_events[better] or {}, values or {})
+			end
+			if not parsed then
+				vim.notify(
+					("invalid `%s` for module %s: %s"):format(event.field, m.name, vim.inspect(event.value)),
+					vim.log.levels.WARN
+				)
 			end
 		end
-		m.events = events
 
 		-- an explicit `lazy = false` wins over both of these
 		if m.lazy == nil then

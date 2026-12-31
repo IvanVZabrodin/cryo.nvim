@@ -95,6 +95,10 @@ test("profile: only what was loaded at startup is remembered", function()
 		{ "acme/alpha", "acme/base", "acme/extra", "here" },
 		lua("local r = vim.tbl_keys(require('cryo.history').current().modules); table.sort(r); return r")
 	)
+	open("health")
+	on("extra has more than autocommand events")
+	has('after = "alpha"', pane("detail"))
+	keys("q")
 end)
 
 test("blocked: what needs a failed module waits until that works", function()

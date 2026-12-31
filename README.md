@@ -5,7 +5,7 @@ A package manager for Neovim, on top of its own `vim.pack`.
 - **Modules**: plugins and your own Lua modules are written in the same way. The
   same module can be mentioned in several places, and everything said about it is
   merged. They're sorted by their dependencies, and loaded at startup, or on
-  events, commands and filetypes.
+  events, commands, filetypes and mappings.
 - **`:Cryo`**: a window with everything about them. Load times, dependencies as a
   tree, options and where they come from, errors, updates and a health check.
 - **Finding problems**: `:Cryo bisect` finds the plugin that causes one, and an
@@ -37,7 +37,7 @@ return {
 		telescope = {
 			"nvim-telescope/telescope.nvim",
 			dependencies = { "nvim-lua/plenary.nvim" },
-			events = { "Telescope" }, -- the command
+			cmd = "Telescope",
 		},
 		"my.module", -- lua/my/module.lua
 	},
@@ -60,7 +60,7 @@ A few of the fields a module can have:
 | `setup` | a function to call in place of that, or `false` |
 | `dependencies` | what is loaded before it |
 | `submodules` | what comes with it, but is loaded on its own terms |
-| `events` | what to load it on: autocommands, commands, filetypes, other modules |
+| `events` `cmd` `ft` `keys` `after` | what to load it on: autocommands, commands, filetypes, mappings, other modules |
 | `version` `tag` `commit` `branch` | which version to use |
 | `pin` | leaves it as it is when updating |
 | `build` | what to run after installing or updating it |
