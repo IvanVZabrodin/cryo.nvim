@@ -122,6 +122,25 @@ test("updates: an unreachable remote is reported", function()
 	vim.uv.fs_rename(box .. "/remotes/acme/gone", box .. "/remotes/acme/base")
 end)
 
+test("a cryo plugin that can't be downloaded doesn't stop the others", function()
+	write(
+		config .. "/lua/options.lua",
+		OPTIONS:format('gone = { "acme/nowhere", cryo = true }, plain = { "acme/plain" },')
+	)
+	commit("plain", "first", "return {}\n")
+	start()
+	has("Could not load cryo module at acme/nowhere", lua("return vim.fn.execute('messages')"))
+	has("plain was added, but it has no setup()", lua("return vim.fn.execute('messages')"))
+	eq(true, lua("return _G.second"))
+	open("modules")
+	on("gone")
+	has("failed", pane("detail"))
+	keys("q")
+	write(config .. "/lua/options.lua", OPTIONS:format(""))
+	start()
+	lua("vim.pack.del({ 'plain' })")
+end)
+
 test("updates: a plugin added by something else is used", function()
 	-- like cryo itself, which init.lua adds with vim.pack
 	commit("tool", "first")

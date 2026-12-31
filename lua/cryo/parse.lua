@@ -5,13 +5,24 @@ local M = {}
 local log = require("cryo.log")
 local spec_of = require("cryo.spec")
 
-local function merge(a, b) return vim.tbl_deep_extend("force", a, b) end
+---How options are merged, unless a module has its own `confmerge`
+function M.merge(a, b) return vim.tbl_deep_extend("force", a, b) end
+local merge = M.merge
+
+---@param path string
+---@param spec Cryo.Spec | Cryo.Module
+local function clean(path, spec)
+	for _, problem in ipairs(spec_of.clean(spec)) do
+		vim.notify(("%s: %s, so it's ignored"):format(path, problem), vim.log.levels.ERROR)
+	end
+end
 
 ---A module may be mentioned in several places, so its spec is put together in steps:
 ---
 --- 1. `collect_names` finds the paths and names of all modules, following nested
----    specs. `require_all` requires those that are cryo modules, as they can
----    have specs of their own, and repeats this until nothing new turns up.
+---    specs, but `dependors` only once the module turns out to be there.
+---    `require_all` requires those that are cryo modules, as they can have
+---    specs of their own, and repeats this until nothing new turns up.
 --- 2. `register` merges every mention of a module in a spec.
 --- 3. `register_cryomod` adds what cryo modules say about themselves.
 --- 4. `finish` replaces names with paths, and fills in what's still undecided.
@@ -22,6 +33,7 @@ local function merge(a, b) return vim.tbl_deep_extend("force", a, b) end
 ---@return table<string, string> names to be used with `resolve`
 function M.parse(specs, origin)
 	origin = origin or { by = "the config" }
+	specs = spec_of.list(specs)
 	local modules = {} ---@type table<string, Cryo.LoadedModule>
 	---what's only needed until `finish`, by path
 	local drafts = {} ---@type table<string, { named: boolean, dependencies: Cryo.Specs, dependors: Cryo.Specs, submodules: Cryo.Specs }>
@@ -34,7 +46,20 @@ function M.parse(specs, origin)
 	local errors = {} ---@type table<string, string> why they couldn't be, by path
 	local times = {} ---@type table<string, integer> how long requiring them took, by path
 
-	local function collect_names(list)
+	---`dependors`, which only say something about modules that are also mentioned elsewhere
+	local dependors = {} ---@type { name: string | number, spec: Cryo.Spec | string }[]
+
+	local collect_names
+
+	local function collect_nested(spec)
+		collect_names(spec_of.list(spec.dependencies))
+		collect_names(spec_of.list(spec.submodules))
+		for name, dependor in pairs(spec_of.list(spec.dependors)) do
+			table.insert(dependors, { name = name, spec = dependor })
+		end
+	end
+
+	function collect_names(list)
 		for name, spec in pairs(list) do
 			spec = spec_of.normalize(spec)
 			local path = spec_of.path(spec)
@@ -42,6 +67,7 @@ function M.parse(specs, origin)
 				vim.notify("missing path for module: " .. vim.inspect(spec), vim.log.levels.ERROR)
 				goto continue
 			end
+			clean(path, spec)
 
 			if type(name) == "string" then
 				names[name] = path
@@ -78,7 +104,7 @@ function M.parse(specs, origin)
 			end
 
 			if spec_of.is_enabled(spec) then
-				spec_of.each_nested(spec, collect_names)
+				collect_nested(spec)
 			else
 				hint.disabled = true
 			end
@@ -102,7 +128,13 @@ function M.parse(specs, origin)
 
 		local modnames = hint.modnames or (remote and spec_of.likely_modnames(path) or path)
 		if remote then
-			vim.pack.add({ spec_of.pack_spec(path, (spec_of.version(hint.version or {}))) }, { load = false })
+			local version = spec_of.version(hint.version or {})
+			local added, why = pcall(vim.pack.add, { spec_of.pack_spec(path, version) }, { load = false })
+			if not added then
+				cryomods[path] = false
+				errors[path] = tostring(why)
+				return
+			end
 		end
 
 		local start = vim.uv.hrtime()
@@ -117,11 +149,12 @@ function M.parse(specs, origin)
 			return
 		end
 		cryomods[path] = { name = found, mod = mod }
+		clean(path, mod)
 
 		if mod.name then
 			names[mod.name] = path
 		end
-		spec_of.each_nested(mod, collect_names)
+		collect_nested(mod)
 	end
 
 	local function require_all()
@@ -132,6 +165,34 @@ function M.parse(specs, origin)
 				require_cryomod(name)
 			end
 		until before == vim.tbl_count(tried)
+	end
+
+	---Whether a module is mentioned as more than a dependor
+	---@param spec Cryo.Spec | string
+	local function is_known(spec)
+		local path = spec_of.path(spec_of.normalize(spec))
+		if not path then
+			return true -- to have it reported
+		end
+		path = spec_of.resolve(path, names)
+		return vim.iter(pairs(hints)):any(function(other) return spec_of.resolve(other, names) == path end)
+	end
+
+	---Collects those that turned out to be there
+	---@return boolean found any
+	local function collect_dependors()
+		local waiting = dependors
+		dependors = {}
+		local found = false
+		for _, dependor in ipairs(waiting) do
+			if is_known(dependor.spec) then
+				found = true
+				collect_names({ [dependor.name] = dependor.spec })
+			else
+				table.insert(dependors, dependor)
+			end
+		end
+		return found
 	end
 
 	---@param path string
@@ -163,12 +224,18 @@ function M.parse(specs, origin)
 	---@param file string Lua module this is written in
 	local function add_nested(m, spec, file)
 		local draft = drafts[m.path]
-		vim.list_extend(draft.dependencies, spec.dependencies or {})
-		vim.list_extend(draft.dependors, spec.dependors or {})
-		vim.list_extend(draft.submodules, spec.submodules or {})
-		vim.list_extend(m.events, spec.events or {})
-		vim.list_extend(m.executables, spec.executables or {})
-		spec_of.each_nested(spec, function(list) register(list, { by = m.path, file = file }) end)
+		vim.list_extend(draft.dependencies, spec_of.list(spec.dependencies))
+		local known = {}
+		for name, dependor in pairs(spec_of.list(spec.dependors)) do
+			known[name] = is_known(dependor) and dependor or nil
+		end
+		vim.list_extend(draft.dependors, vim.tbl_values(known))
+		vim.list_extend(draft.submodules, spec_of.list(spec.submodules))
+		vim.list_extend(m.events, spec_of.list(spec.events))
+		vim.list_extend(m.executables, spec_of.list(spec.executables))
+		for _, list in ipairs({ spec_of.list(spec.dependencies), known, spec_of.list(spec.submodules) }) do
+			register(list, { by = m.path, file = file })
+		end
 	end
 
 	---@param owner Cryo.OptionSource? the module the specs are nested in, nil at the top level
@@ -315,7 +382,11 @@ function M.parse(specs, origin)
 	end
 
 	collect_names(specs)
-	require_all()
+	repeat
+		while collect_dependors() do
+		end
+		require_all()
+	until not collect_dependors()
 	register(specs)
 	for path, cryomod in pairs(cryomods) do
 		if cryomod then

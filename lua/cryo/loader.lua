@@ -36,6 +36,25 @@ local function announce(pattern, data)
 	vim.api.nvim_exec_autocmds("User", { pattern = pattern, data = data, modeline = false })
 end
 
+---set if the options couldn't be read
+---@type string?
+M.unread = nil
+
+---Whether modules may be missing from `M.modules` because of an error, so that
+---plugins only seem to be unused
+---@return string? why
+function M.incomplete()
+	if M.unread then
+		return M.unread
+	end
+	for _, m in pairs(M.modules) do
+		-- only those that couldn't be read are both
+		if m.error and not m.enabled then
+			return ("%s could not be read, so what it uses isn't known"):format(m.name)
+		end
+	end
+end
+
 ---@param name string a module's name or path
 ---@return string path
 function M.resolve(name) return spec.resolve(name, M.names) end
@@ -87,7 +106,13 @@ local function set_up(m)
 		m.stats.packadd = vim.uv.hrtime() - start
 	end
 
-	local opts = m.confmerge(m.opts, M.options[m.name] or {})
+	-- a copy for those that may modify it, as this runs again if loading fails
+	local given = m.opts
+	if m.confmerge ~= parse.merge then
+		local ok, copy = pcall(vim.deepcopy, given)
+		given = ok and copy or given
+	end
+	local opts = m.confmerge(given, M.options[m.name] or {})
 	-- a snapshot for the UI, as plugins may modify what they're given
 	local copied, copy = pcall(vim.deepcopy, opts)
 	m.final_opts = copied and copy or opts
@@ -112,7 +137,11 @@ local function set_up(m)
 	elseif m.only_nested then
 		log.add("has no setup function, so it was only made available", m.path)
 	else
-		vim.notify("failed to load module " .. m.name, vim.log.levels.WARN)
+		local why = suc and "it has no setup()"
+			or "there is no Lua module called " .. table.concat(spec.list(m.modnames), " or ")
+		local message = "%s was added, but %s. Set `setup = false` if there's nothing to set up"
+			.. (suc and "." or ", or `modname` if it has another name.")
+		vim.notify(message:format(m.name, why), vim.log.levels.WARN)
 	end
 end
 
@@ -319,6 +348,15 @@ local function register_command(name, mods)
 			return
 		end
 
+		-- where this is a second command or a comment, it was taken for an argument
+		if info.bar and args.args:find('[|"]') then
+			local range = args.range == 2 and args.line1 .. "," .. args.line2
+				or args.range == 1 and tostring(args.line1)
+				or ""
+			vim.cmd(("%s %s%s%s %s"):format(args.mods, range, name, args.bang and "!" or "", args.args))
+			return
+		end
+
 		local cmd = { cmd = name, bang = args.bang, mods = args.smods, args = args.fargs }
 		if args.range == 1 then
 			cmd.range = { args.line1 }
@@ -406,6 +444,8 @@ function M.setup(opts)
 		if view then
 			view.installed()
 		end
+	else
+		build.before_load()
 	end
 	M.timing.installed = vim.uv.hrtime()
 

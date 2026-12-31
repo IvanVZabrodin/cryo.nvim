@@ -115,6 +115,52 @@ test("a missing module is reported, unless it's forgiven", function()
 	eq(nil, mods["not.there"].error)
 end)
 
+test("a mistake in one spec only affects that one", function()
+	local mods
+	local messages = notifications(
+		function()
+			mods = parse.parse({
+				{ "acme/fine", events = "InsertEnter", dependencies = "acme/dep", executables = "git" },
+				{ "acme/bad", opts = "what", priority = "high" },
+				{ "acme/events", events = { "telescope", "BufReadPre,BufNewFile", { "aucmd", "InsertEntr" }, 5 } },
+				false,
+				{ path = 3 },
+			})
+		end
+	)
+	local fine = mods["acme/fine"]
+	eq({ { "InsertEnter" }, { "acme/dep" }, { "git" } }, { fine.events, fine.dependencies, fine.executables })
+	eq({ {}, 0 }, { mods["acme/bad"].opts, mods["acme/bad"].priority })
+	eq({}, mods["acme/events"].events)
+	eq(8, #messages)
+end)
+
+test("dependors only add to modules that are there", function()
+	provide({ ["d.late"] = { dependencies = { "acme/late" } } })
+	local mods, remotes
+	local messages = notifications(function()
+		mods, remotes = parse.parse({
+			{
+				"acme/one",
+				dependors = {
+					{ "two", opts = { a = 1 } },
+					{ "acme/absent", dependencies = { "acme/more" } },
+					"no.such",
+					{ "acme/late", opts = { b = 2 } },
+				},
+			},
+			{ "acme/two" },
+			"d.late",
+		})
+	end)
+	eq({}, messages)
+	table.sort(remotes)
+	eq({ "acme/late", "acme/one", "acme/two" }, remotes)
+	eq({ { a = 1 }, { b = 2 } }, { mods["acme/two"].opts, mods["acme/late"].opts })
+	table.sort(mods["acme/one"].dependors)
+	eq({ "acme/late", "acme/two" }, mods["acme/one"].dependors)
+end)
+
 test("a spec without a path is reported", function()
 	local messages = notifications(function() parse.parse({ { opts = {} } }) end)
 	assert(#messages == 1 and messages[1]:find("missing path", 1, true), vim.inspect(messages))
@@ -208,6 +254,25 @@ test("commands, filetypes and other modules load what waits for them", function(
 	vim.cmd("1TestRun! one two")
 	eq({ "t.cmd", "t.after" }, order)
 	eq({ "one two", true, 1 }, { got.args, got.bang, got.line1 })
+
+	loader.discover({
+		{
+			"t.cmd",
+			events = { "TestBar" },
+			setup = function()
+				vim.api.nvim_create_user_command(
+					"TestBar",
+					function(a) got = a end,
+					{ nargs = "*", bar = true, range = true }
+				)
+			end,
+		},
+	})
+	loader.setup({})
+	vim.cmd("1TestBar one two | let g:after_bar = 1")
+	eq({ "one two", 1, 1 }, { got.args, got.line1, vim.g.after_bar })
+	loader.discover(specs)
+	loader.setup({})
 
 	vim.bo.filetype = "testft"
 	eq({ "t.cmd", "t.after", "t.ft" }, order)

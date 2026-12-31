@@ -24,17 +24,17 @@
 ---@field version (string | vim.VersionRange)? The versions to stay within, like "1.x"
 ---@field pin boolean? Whether to leave it as it is when updating
 ---@field build (Cryo.BuildStep | Cryo.BuildStep[])? What to run after installing or updating it
----@field executables (string | string[])[]? Programs it needs; in a nested list, any of them will do
+---@field executables ((string | string[])[] | string)? Programs it needs; in a nested list, any of them will do
 ---@field opts table?
 ---@field setup (Cryo.Setup | false)? Called in place of the plugin's own; false to call nothing
 ---@field modname string? What to `require`, if it isn't the plugin's name
----@field dependencies Cryo.Specs?
----@field dependors Cryo.Specs?
----@field submodules Cryo.Specs?
+---@field dependencies (Cryo.Specs | string)?
+---@field dependors (Cryo.Specs | string)?
+---@field submodules (Cryo.Specs | string)?
 ---@field priority integer?
 ---@field forgive boolean?
 ---@field lazy boolean?
----@field events Cryo.Event[]?
+---@field events (Cryo.Event[] | string)?
 ---@field cryo boolean? Whether the module can be loaded as a cryo module (or must be just a normal one)
 
 ---@alias Cryo.Specs table<string | number, Cryo.Spec | string>
@@ -56,15 +56,15 @@
 
 ---@class Cryo.Module
 ---@field confmerge (fun(a: table, b: table): table)? The function used to merge two configs - default is `vim.tbl_deep_extend('force', a, b)`
----@field dependencies Cryo.Specs? The modules that need to be loaded in order to load this one
----@field dependors Cryo.Specs? The modules that should be loaded after this one
+---@field dependencies (Cryo.Specs | string)? The modules that need to be loaded in order to load this one
+---@field dependors (Cryo.Specs | string)? The modules that should be loaded after this one
 ---@field setup Cryo.Setup?
----@field submodules Cryo.Specs?
+---@field submodules (Cryo.Specs | string)?
 ---@field default_opts table?
----@field events Cryo.Event[]?
+---@field events (Cryo.Event[] | string)?
 ---@field lazy boolean?
 ---@field name string? Another name for the module
----@field executables (string | string[])[]? Programs it needs; in a nested list, any of them will do
+---@field executables ((string | string[])[] | string)? Programs it needs; in a nested list, any of them will do
 ---@field health (fun(add: fun(problem: Cryo.Problem), opts: table))? Reports problems to the health tab of `:Cryo`
 ---@field [any] any
 

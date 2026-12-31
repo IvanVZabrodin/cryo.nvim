@@ -117,7 +117,8 @@ FIELDS							*cryo-module-fields*
 	modname		What to `require()`, if it isn't the plugin's name.
 	dependencies	Modules that are loaded before this one.
 	dependors	Modules that need this one. Used to configure another
-			module, if it's there, from this one.
+			module from this one. Ignored unless that is also
+			mentioned elsewhere.
 	submodules	Modules that come with this one, but are loaded on
 			their own terms.
 	events		What to load it on, see |cryo-module-events|.
@@ -129,7 +130,8 @@ FIELDS							*cryo-module-fields*
 	cryo		`true` if a plugin is a cryo module, `false` if a Lua
 			module isn't one. See |cryo-cryomodules|.
 
-These are also there as types, see |cryo-types|.
+Where a list is expected, a single string will do. These are also there as types,
+see |cryo-types|.
 
 ------------------------------------------------------------------------------
 EVENTS						*cryo-module-events*

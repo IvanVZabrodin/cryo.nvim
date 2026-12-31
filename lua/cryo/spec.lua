@@ -37,23 +37,48 @@ function M.normalize(spec) return type(spec) == "table" and spec or { path = spe
 function M.path(spec)
 	local path = spec[1] or spec.path
 	if type(path) == "table" then
-		return path[1]
+		path = path[1]
 	end
-	return path
+	return type(path) == "string" and path ~= "" and path or nil
+end
+
+---@param value any what was given for a field that takes a list
+---@return any[] list as a single one may also be given by itself
+function M.list(value)
+	if value == nil then
+		return {}
+	end
+	return type(value) == "table" and value or { value }
+end
+
+---What other fields have to be, as anything else would only fail later on
+local TYPES = {
+	opts = "table",
+	default_opts = "table",
+	priority = "number",
+	commit = "string",
+	tag = "string",
+	branch = "string",
+	confmerge = "function",
+}
+
+---Takes out the fields that can't be used
+---@param spec Cryo.Spec | Cryo.Module
+---@return string[] problems a line for each of them
+function M.clean(spec)
+	local problems = {}
+	for field, wanted in vim.spairs(TYPES) do
+		if spec[field] ~= nil and type(spec[field]) ~= wanted then
+			table.insert(problems, ("`%s` has to be a %s, not a %s"):format(field, wanted, type(spec[field])))
+			spec[field] = nil
+		end
+	end
+	return problems
 end
 
 ---@param spec Cryo.Spec
 ---@return boolean
 function M.is_enabled(spec) return spec.enabled ~= false end
-
----Calls `fn` with each list of modules nested in a spec
----@param spec Cryo.Spec | Cryo.Module
----@param fn fun(list: Cryo.Specs)
-function M.each_nested(spec, fn)
-	fn(spec.dependencies or {})
-	fn(spec.dependors or {})
-	fn(spec.submodules or {})
-end
 
 ---The spec for vim.pack
 ---@param path string
@@ -131,6 +156,17 @@ local WRITTEN = {
 	onload = function(name, names) return "after " .. M.resolve(name, names) end,
 }
 
+---Whether Neovim would accept these, as it raises an error if not
+---@type table<Cryo.EventType, fun(name: string): boolean>
+local VALID = {
+	aucmd = function(name)
+		-- `exists` also takes several with commas between them, which can't be used
+		local event = name:match("^%S+") or ""
+		return event:find("^%a+$") ~= nil and vim.fn.exists("##" .. event) == 1
+	end,
+	cmd = function(name) return name:find("^:?%u%w*$") ~= nil end,
+}
+
 ---Turns the ways to write an event into one, a string that is one of
 ---
 --- - `"Event"` or `"Event pattern"`, for autocommands
@@ -161,7 +197,7 @@ function M.normalize_event(event, names, modules)
 	end
 	local res = {}
 	for _, name in ipairs(type(what) == "table" and what or { what }) do
-		if type(name) ~= "string" or name == "" then
+		if type(name) ~= "string" or name == "" or VALID[kind] and not VALID[kind](name) then
 			return nil
 		end
 		table.insert(res, write(name, names))
