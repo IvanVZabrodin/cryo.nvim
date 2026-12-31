@@ -194,6 +194,25 @@ test("dependors only add to modules that are there", function()
 	eq({ "acme/late", "acme/two" }, mods["acme/one"].dependors)
 end)
 
+test("nested modules can have names, and be mentioned by them", function()
+	local mods
+	local messages = notifications(
+		function()
+			mods = parse.parse({
+				{ "acme/top", dependencies = { base = { "acme/base" } }, submodules = { sub = "acme/sub" } },
+				{ "acme/other", dependencies = { { "base", pin = true, tag = "v1", dir = "/tmp" } } },
+				{ "acme/third", dependencies = { { "acme/base", tag = "v2" } } },
+			})
+		end
+	)
+	eq({ { "acme/base" }, { "acme/sub" } }, { mods["acme/top"].dependencies, mods["acme/top"].submodules })
+	local base = mods["acme/base"]
+	eq({ true, "/tmp", nil }, { base.pin, base.dir, mods["base"] })
+	assert(base.version == "v1" or base.version == "v2")
+	eq(1, #messages)
+	assert(messages[1]:find("acme/base is given two values for `tag`", 1, true), messages[1])
+end)
+
 test("a spec without a path is reported", function()
 	local messages = notifications(function() parse.parse({ { opts = {} } }) end)
 	assert(#messages == 1 and messages[1]:find("missing path", 1, true), vim.inspect(messages))

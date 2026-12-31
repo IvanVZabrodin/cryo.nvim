@@ -19,6 +19,39 @@ local function clean(path, spec)
 	end
 end
 
+---@class Cryo.Hint
+---@field cryo boolean?
+---@field modnames string?
+---@field disabled boolean?
+---@field pin boolean?
+---@field dir string?
+---@field version table<string, any>
+---@field conflicts string[] what is wrong with the version
+
+---@param hint Cryo.Hint
+---@param spec Cryo.Spec
+local function add_hint(hint, spec)
+	if hint.cryo == nil then
+		hint.cryo = spec.cryo
+	end
+	hint.modnames = hint.modnames or spec.modname
+	hint.pin = hint.pin or spec.pin
+	hint.dir = hint.dir or spec_of.dir(spec)
+	hint.disabled = hint.disabled or not spec_of.is_enabled(spec)
+	for _, field in ipairs(spec_of.VERSION_FIELDS) do
+		local value = spec[field]
+		if value == nil and field == "branch" and type(spec.path) == "table" then
+			value = spec.path.branch
+		end
+		local before = hint.version[field]
+		if value ~= nil and before ~= nil and tostring(before) ~= tostring(value) then
+			table.insert(hint.conflicts, ("two values for `%s`: %s and %s"):format(field, before, value))
+		elseif value ~= nil then
+			hint.version[field] = value
+		end
+	end
+end
+
 ---A module may be mentioned in several places, so its spec is put together in steps:
 ---
 --- 1. `collect_names` finds the paths and names of all modules, following nested
@@ -41,8 +74,26 @@ function M.parse(specs, origin)
 	local drafts = {} ---@type table<string, { named: boolean, dependencies: Cryo.Specs, dependors: Cryo.Specs, submodules: Cryo.Specs, events: { field: string, value: any }[] }>
 	local names = {} ---@type table<string, string> names to paths, or to other names
 	local mentioned = {} ---@type table<string, string> like names, without those that were derived from a path
-	---what's needed to require a module, by path
-	local hints = {} ---@type table<string, { cryo: boolean?, modnames: string?, disabled: boolean?, pin: boolean?, dir: string?, version: table<string, any> }>
+	---every mention of a module, by its path or name, whichever was written
+	local hints = {} ---@type table<string, Cryo.Spec[]>
+	local merged_hints ---@type table<string, Cryo.Hint>?
+
+	---What's needed to require or install modules, which has to be known before anything else
+	---@return table<string, Cryo.Hint> by path
+	local function hints_by_path()
+		if not merged_hints then
+			merged_hints = {}
+			for written, mentions in pairs(hints) do
+				local path = spec_of.resolve(written, names)
+				merged_hints[path] = merged_hints[path] or { version = {}, conflicts = {} }
+				for _, spec in ipairs(mentions) do
+					add_hint(merged_hints[path], spec)
+				end
+			end
+		end
+		return merged_hints
+	end
+
 	---the cryo modules, by path, or false for those that couldn't be required
 	local cryomods = {} ---@type table<string, { name: string, mod: Cryo.Module } | false>
 	local errors = {} ---@type table<string, string> why they couldn't be, by path
@@ -82,34 +133,12 @@ function M.parse(specs, origin)
 			end
 			mentioned[path] = path
 
-			local hint = hints[path] or { version = {} }
-			hints[path] = hint
-			if hint.cryo == nil then
-				hint.cryo = spec.cryo
-			end
-			hint.modnames = hint.modnames or spec.modname
-			hint.pin = hint.pin or spec.pin
-			hint.dir = hint.dir or spec_of.dir(spec)
-			for _, field in ipairs(spec_of.VERSION_FIELDS) do
-				local value = spec[field]
-				if value == nil and field == "branch" and type(spec.path) == "table" then
-					value = spec.path.branch
-				end
-				local before = hint.version[field]
-				if value ~= nil and before ~= nil and tostring(before) ~= tostring(value) then
-					vim.notify(
-						("%s is given two values for `%s`: %s and %s"):format(path, field, before, value),
-						vim.log.levels.WARN
-					)
-				elseif value ~= nil then
-					hint.version[field] = value
-				end
-			end
+			hints[path] = hints[path] or {}
+			table.insert(hints[path], spec)
+			merged_hints = nil
 
 			if spec_of.is_enabled(spec) then
 				collect_nested(spec)
-			else
-				hint.disabled = true
 			end
 			::continue::
 		end
@@ -123,7 +152,7 @@ function M.parse(specs, origin)
 		end
 		tried[path] = true
 
-		local hint = hints[path] or {}
+		local hint = hints_by_path()[path] or { version = {} }
 		local remote = hint.dir ~= nil or spec_of.is_remote(path)
 		if hint.disabled or hint.cryo == false or (remote and hint.cryo ~= true) then
 			return
@@ -138,7 +167,7 @@ function M.parse(specs, origin)
 				return
 			end
 		elseif remote then
-			local version = spec_of.version(hint.version or {})
+			local version = spec_of.version(hint.version)
 			local added, why = pcall(vim.pack.add, { spec_of.pack_spec(path, version) }, { load = false })
 			if not added then
 				cryomods[path] = false
@@ -163,6 +192,7 @@ function M.parse(specs, origin)
 
 		if mod.name then
 			names[mod.name] = path
+			merged_hints = nil
 		end
 		collect_nested(mod)
 	end
@@ -184,8 +214,7 @@ function M.parse(specs, origin)
 		if not path then
 			return true -- to have it reported
 		end
-		path = spec_of.resolve(path, names)
-		return vim.iter(pairs(hints)):any(function(other) return spec_of.resolve(other, names) == path end)
+		return hints_by_path()[spec_of.resolve(path, names)] ~= nil
 	end
 
 	---Collects those that turned out to be there
@@ -235,13 +264,14 @@ function M.parse(specs, origin)
 	---@param file string Lua module this is written in
 	local function add_nested(m, spec, file)
 		local draft = drafts[m.path]
-		vim.list_extend(draft.dependencies, spec_of.list(spec.dependencies))
+		-- by value, as these can have names
+		vim.list_extend(draft.dependencies, vim.tbl_values(spec_of.list(spec.dependencies)))
 		local known = {}
 		for name, dependor in pairs(spec_of.list(spec.dependors)) do
 			known[name] = is_known(dependor) and dependor or nil
 		end
 		vim.list_extend(draft.dependors, vim.tbl_values(known))
-		vim.list_extend(draft.submodules, spec_of.list(spec.submodules))
+		vim.list_extend(draft.submodules, vim.tbl_values(spec_of.list(spec.submodules)))
 		for _, field in ipairs({ "events", "cmd", "ft", "keys", "after" }) do
 			local list = spec_of.list(spec[field])
 			if field == "keys" and list.mode then
@@ -368,8 +398,11 @@ function M.parse(specs, origin)
 		if m.enabled then
 			m.modnames = m.modnames or spec_of.likely_modnames(path)
 		end
-		local hint = hints[path] or {}
-		local version, label, err = spec_of.version(hint.version or {})
+		local hint = hints_by_path()[path] or { version = {}, conflicts = {} }
+		for _, conflict in ipairs(hint.conflicts) do
+			vim.notify(("%s is given %s"):format(path, conflict), vim.log.levels.WARN)
+		end
+		local version, label, err = spec_of.version(hint.version)
 		if err then
 			vim.notify(("%s: %s"):format(path, err), vim.log.levels.ERROR)
 		end
