@@ -32,7 +32,7 @@ local TIMEOUT = 60000
 ---@field version (string | vim.VersionRange)?
 ---@field follows string which version it's kept at, to be shown
 ---@field fixed boolean whether that only changes when the user changes it
----@field pin boolean
+---@field pin boolean whether to leave it alone, see `why_pinned`
 ---@field module Cryo.LoadedModule? nil if it isn't a module
 ---@field used boolean whether it's a module, or was added with `vim.pack.add` by something else
 
@@ -40,7 +40,7 @@ local TIMEOUT = 60000
 function M.list()
 	local by_name = {}
 	for path, m in pairs(loader.modules) do
-		if spec.is_remote(path) then
+		if m.dir or spec.is_remote(path) then
 			by_name[spec.repo_name(path)] = m
 		end
 	end
@@ -55,7 +55,7 @@ function M.list()
 			version = version,
 			follows = m and m.follows or version and tostring(version) or "default branch",
 			fixed = m ~= nil and m.fixed == true or type(version) == "table",
-			pin = m ~= nil and m.pin == true,
+			pin = m ~= nil and (m.pin == true or m.dir ~= nil),
 			module = m,
 			-- cryo itself, for example
 			used = m ~= nil or pack.active,
@@ -63,6 +63,13 @@ function M.list()
 	end
 	table.sort(res, function(a, b) return a.name:lower() < b.name:lower() end)
 	return res
+end
+
+---@param pack Cryo.Pack
+---@return string
+function M.why_pinned(pack)
+	local dir = pack.module and pack.module.dir
+	return dir and "is loaded from " .. vim.fn.fnamemodify(dir, ":~") or "is pinned"
 end
 
 ---@param args string[]

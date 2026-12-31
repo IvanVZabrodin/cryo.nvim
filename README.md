@@ -62,6 +62,7 @@ A few of the fields a module can have:
 | `submodules` | what comes with it, but is loaded on its own terms |
 | `events` `cmd` `ft` `keys` `after` | what to load it on: autocommands, commands, filetypes, mappings, other modules |
 | `version` `tag` `commit` `branch` | which version to use |
+| `dir` | your own copy of a plugin, used in place of the installed one |
 | `pin` | leaves it as it is when updating |
 | `build` | what to run after installing or updating it |
 | `enabled` | `false` to not install or load it |

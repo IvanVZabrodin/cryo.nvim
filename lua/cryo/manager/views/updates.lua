@@ -124,7 +124,8 @@ function M.info(_, p, ctx)
 	elseif state.status == "current" then
 		info.paragraph(lines, "Up to date.", w, "CryoUIOk")
 	elseif state.status == "pinned" then
-		info.paragraph(lines, "Has `pin` set, so it's neither checked nor updated.", w, "CryoUIInfo")
+		local text = ("It %s, so this copy is neither checked nor updated."):format(pack.why_pinned(p))
+		info.paragraph(lines, text, w, "CryoUIInfo")
 	elseif state.commits then
 		if state.back > 0 then
 			info.paragraph(
@@ -301,7 +302,7 @@ function M.keys(app)
 				end
 				local p = app:item()
 				if p and p.pin then
-					app:notify(p.name .. " is pinned, so it isn't updated")
+					app:notify(("%s %s, so it isn't updated"):format(p.name, pack.why_pinned(p)))
 				elseif p then
 					update(app, { p })
 				end

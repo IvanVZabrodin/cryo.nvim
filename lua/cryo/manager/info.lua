@@ -103,7 +103,9 @@ function M.module(app, m, ctx)
 		local inherited = priority ~= m.priority
 		M.field(lines, "priority", priority .. (inherited and " (from a module that needs it)" or ""), w)
 	end
-	if m.follows or m.pin then
+	if m.dir then
+		M.field(lines, "folder", vim.fn.fnamemodify(m.dir, ":~"), w)
+	elseif m.follows or m.pin then
 		M.field(lines, "version", (m.follows or "default branch") .. (m.pin and ", pinned" or ""), w)
 	end
 	if next(m.events) then

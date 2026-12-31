@@ -41,12 +41,22 @@ function M.install_dir(repo) return vim.fn.stdpath("data") .. "/site/pack/core/o
 function M.normalize(spec) return type(spec) == "table" and spec or { path = spec } end
 
 ---@param spec Cryo.Spec
+---@return string? dir the whole path of the user's own folder with this plugin
+function M.dir(spec)
+	local dir = spec.dir
+	return type(dir) == "string" and dir ~= "" and vim.fs.normalize(vim.fs.abspath(vim.fs.normalize(dir))) or nil
+end
+
+---@param spec Cryo.Spec
 ---@return string? path nil if it has none
 ---@return string? written the same as it's written in the spec
 function M.path(spec)
 	local written = spec[1] or spec.path
 	if type(written) == "table" then
 		written = written[1]
+	end
+	if written == nil and M.dir(spec) then
+		return M.dir(spec), spec.dir
 	end
 	if type(written) ~= "string" or not written:find("[^/]") then
 		return nil
@@ -78,6 +88,7 @@ local TYPES = {
 	commit = "string",
 	tag = "string",
 	branch = "string",
+	dir = "string",
 	confmerge = "function",
 }
 

@@ -21,6 +21,7 @@
 ---@field [1] string? Short for `path`: "user/repo" on GitHub, the address of another repository, or a Lua module
 ---@field enabled boolean?
 ---@field path (string | Cryo.Path)?
+---@field dir string? A folder with your own copy, to be used in place of the installed one
 ---@field branch string? The git branch to install from
 ---@field tag string? The git tag to stay at
 ---@field commit string? The commit to stay at
@@ -98,6 +99,7 @@
 ---@field follows string? How to call that version, nil for the default branch
 ---@field fixed boolean Whether that version only changes when the user changes it
 ---@field pin boolean?
+---@field dir string? Whole path of the user's own copy
 ---@field build (Cryo.BuildStep | Cryo.BuildStep[])?
 ---@field executables (string | string[])[]
 ---@field excluded ("bisect" | "safe mode")? What turned it off, if that wasn't the user

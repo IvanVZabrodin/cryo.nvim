@@ -81,7 +81,9 @@ local function specs(root, refs, text)
 	walk(root, function(node)
 		if node:type() == "table_constructor" then
 			local f = fields(node, text)
-			local path = f[1] and string_value(f[1].value, text) or f.path and string_value(f.path.value, text)
+			local path = f[1] and string_value(f[1].value, text)
+				or f.path and string_value(f.path.value, text)
+				or f.dir and string_value(f.dir.value, text)
 			if path and refs[path] then
 				table.insert(tables, { node = node, fields = f })
 			end

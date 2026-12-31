@@ -156,6 +156,57 @@ test("a plugin from another host is installed and updated", function()
 	lua("vim.pack.del({ 'elsewhere' })")
 end)
 
+test("a plugin can be loaded from a folder", function()
+	local dir = box .. "/my code/base.nvim"
+	write(dir .. "/lua/base.lua", "return { setup = function(o) _G.mine = o end }\n")
+	write(dir .. "/plugin/base.lua", "_G.sourced = true\n")
+	write(dir .. "/after/plugin/base.lua", "_G.after = true\n")
+	write(box .. "/other.nvim/lua/other.lua", "return { setup = function() _G.other = true end }\n")
+	write(box .. "/early/lua/early.lua", "return { default_opts = { e = 1 }, setup = function(o) _G.early = o end }\n")
+	write(
+		config .. "/lua/options.lua",
+		OPTIONS:format(([[
+			base = { "acme/base", dir = "%s", opts = { x = 1 }, build = "echo hi > built" },
+			{ dir = "%s/other.nvim", events = { "InsertEnter" } },
+			{ "acme/early", dir = "%s/early", cryo = true },
+			{ dir = "/no/such/folder" },
+		]]):format(dir, box, box))
+	)
+	start()
+	eq({ { x = 1 }, true, true, { e = 1 } }, lua("return { _G.mine, _G.sourced, _G.after, _G.early }"))
+	eq(vim.NIL, lua("return _G.got and _G.got.base")) -- not the installed one
+	eq(0, vim.fn.isdirectory(S.plugin("early")))
+	has("/no/such/folder is not a folder", lua("return vim.fn.execute('messages')"))
+	eq(vim.NIL, lua("return _G.other"))
+	lua("require('cryo').load('other')")
+	eq(true, lua("return _G.other"))
+
+	lua("vim.cmd('Cryo build base')")
+	S.wait("return require('cryo.manager.data') and #_G.notes > 0")
+	has("built 1 plugin", S.notes())
+	eq("hi\n", read(dir .. "/built"))
+	eq(nil, read(S.plugin("base") .. "/built"))
+
+	open("modules")
+	on("base")
+	has("code/base.nvim", pane("detail"))
+	on("other")
+	keys("o")
+	has("other.nvim", lua("return vim.api.nvim_get_current_line()"))
+	-- the installed copy is left alone
+	lua("vim.cmd('Cryo update base')")
+	has("so it isn't updated", S.notes())
+	lua("_G.notes = {}; vim.cmd('Cryo clean')")
+	has("every installed plugin is used", S.notes())
+	open("updates")
+	keys("c")
+	S.wait("return require('cryo.manager.pack').checking() == 0")
+	on("base")
+	has("is loaded from", pane("detail"))
+	keys("q")
+	write(config .. "/lua/options.lua", OPTIONS:format(""))
+end)
+
 test("updates: a plugin added by something else is used", function()
 	-- like cryo itself, which init.lua adds with vim.pack
 	commit("tool", "first")

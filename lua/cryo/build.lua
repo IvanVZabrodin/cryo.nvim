@@ -39,7 +39,7 @@ end
 ---@return Cryo.LoadedModule?
 local function find(name)
 	for path, m in pairs(loader.modules) do
-		if spec.is_remote(path) and spec.repo_name(path) == name then
+		if (m.dir or spec.is_remote(path)) and spec.repo_name(path) == name then
 			return m
 		end
 	end
@@ -67,7 +67,7 @@ local function postpone(name)
 	return true
 end
 
-local function plugin_dir(m) return spec.install_dir(spec.repo_name(m.path)) end
+local function plugin_dir(m) return m.dir or spec.install_dir(spec.repo_name(m.path)) end
 
 ---@return Cryo.BuildStep[]
 local function steps(m) return type(m.build) == "table" and m.build or { m.build } end
@@ -170,6 +170,10 @@ function M.watch()
 		group = vim.api.nvim_create_augroup("CryoBuild", { clear = true }),
 		callback = function(ev)
 			local name = ev.data.spec.name
+			local m = find(name)
+			if m and m.dir then
+				return -- this is about the installed copy, which isn't used
+			end
 			if ev.data.kind == "delete" then
 				vim.schedule(function() remember(name, nil) end)
 			elseif installed then

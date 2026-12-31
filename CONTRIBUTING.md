@@ -19,6 +19,7 @@ lua/cryo/
   loader.lua       installs and loads modules, and keeps track of them
   triggers/        what modules can wait for, with a file for each kind
   replay.lua       repeats the event a module was loaded on
+  dir.lua          loads plugins from a folder of the user's own
   build.lua        build steps of plugins
   bisect.lua       finds the module causing a problem
   startup.lua      progress window at startup

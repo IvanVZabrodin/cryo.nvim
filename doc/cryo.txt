@@ -10,6 +10,7 @@ CONTENTS						*cryo* *cryo.nvim*
 	   Fields			|cryo-module-fields|
 	   Events			|cryo-module-events|
 	   Versions			|cryo-versions|
+	   Local plugins		|cryo-local|
 	   Builds			|cryo-builds|
 	   Merging			|cryo-merging|
 	   Loading			|cryo-loading|
@@ -105,6 +106,8 @@ FIELDS							*cryo-module-fields*
 
 	[1] or path	Where it is. `path` can also be a table:
 			`{ "user/repo", branch = "dev" }`.
+	dir		A folder with your own copy of the plugin, see
+			|cryo-local|.
 	branch, tag, commit, version, pin
 			Which version to use, see |cryo-versions|.
 	build		What to run after installing or updating it, see
@@ -193,6 +196,21 @@ updated.
 Changing one of these does nothing to an installed plugin by itself. Restart,
 then use `:Cryo update {name}` or the updates tab. That also works to go back to
 an older version: updates write the commit they replaced to the log of `:Cryo`.
+
+------------------------------------------------------------------------------
+LOCAL PLUGINS						*cryo-local*
+
+To work on a plugin, `dir` loads it from a folder of your own: >lua
+
+	{ "user/repo", dir = "~/code/repo", opts = {} }
+<
+Everything else stays the same, and other modules can still depend on
+"user/repo". A copy that was installed before is kept for when you remove `dir`, but
+it's neither loaded nor updated. Without a path, the plugin is only known by its
+folder: `{ dir = "~/code/repo" }`.
+
+If it has a `build`, run that with `:Cryo build repo`, as it's never installed or
+updated.
 
 ------------------------------------------------------------------------------
 BUILDS							*cryo-builds*

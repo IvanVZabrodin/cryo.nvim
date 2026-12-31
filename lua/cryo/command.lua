@@ -2,6 +2,7 @@
 local M = {}
 
 local loader = require("cryo.loader")
+local spec = require("cryo.spec")
 
 local commands = {}
 
@@ -112,7 +113,8 @@ function commands.update(names)
 	end
 	for _, p in ipairs(#names > 0 and packs or {}) do
 		if p.pin then
-			vim.notify(p.name .. " is pinned, so it isn't updated", vim.log.levels.WARN)
+			local why = require("cryo.manager.pack").why_pinned(p)
+			vim.notify(("%s %s, so it isn't updated"):format(p.name, why), vim.log.levels.WARN)
 		end
 	end
 	check(packs, function(behind, lines, failed)
@@ -171,11 +173,23 @@ end
 ---@param names string[]
 function commands.build(names)
 	local build = require("cryo.build")
-	local packs = select_packs(#names > 0 and names or vim.tbl_keys(build.unfinished()))
 	if #names == 0 and next(build.unfinished()) == nil then
 		return vim.notify("no builds are unfinished. Name a plugin to build it again.")
-	elseif packs then
-		build.run(vim.tbl_map(function(p) return p.name end, packs), function(failed, built)
+	end
+	-- those in a folder of the user's own aren't installed
+	local list, installed = {}, {}
+	for _, name in ipairs(#names > 0 and names or vim.tbl_keys(build.unfinished())) do
+		local m = loader.modules[loader.resolve(name)]
+		if m and m.dir then
+			table.insert(list, spec.repo_name(m.path))
+		else
+			table.insert(installed, name)
+		end
+	end
+	local packs = #installed == 0 and {} or select_packs(installed)
+	if packs then
+		vim.list_extend(list, vim.tbl_map(function(p) return p.name end, packs))
+		build.run(list, function(failed, built)
 			if built > 0 then
 				vim.notify(("built %d plugin%s"):format(built, built == 1 and "" or "s"))
 			elseif failed == 0 then
@@ -215,7 +229,15 @@ local arguments = {
 	check = plugins,
 	update = plugins,
 	restore = plugins,
-	build = plugins,
+	build = function()
+		local res = plugins()
+		for path, m in pairs(loader.modules) do
+			if m.dir and not vim.list_contains(res, spec.repo_name(path)) then
+				table.insert(res, spec.repo_name(path))
+			end
+		end
+		return res
+	end,
 	bisect = function() return { "good", "bad", "stop" } end,
 }
 

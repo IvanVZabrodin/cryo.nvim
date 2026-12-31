@@ -2,6 +2,7 @@
 -- one flat table of modules
 local M = {}
 
+local folder = require("cryo.dir")
 local log = require("cryo.log")
 local spec_of = require("cryo.spec")
 local triggers = require("cryo.triggers")
@@ -41,7 +42,7 @@ function M.parse(specs, origin)
 	local names = {} ---@type table<string, string> names to paths, or to other names
 	local mentioned = {} ---@type table<string, string> like names, without those that were derived from a path
 	---what's needed to require a module, by path
-	local hints = {} ---@type table<string, { cryo: boolean?, modnames: string?, disabled: boolean?, pin: boolean?, version: table<string, any> }>
+	local hints = {} ---@type table<string, { cryo: boolean?, modnames: string?, disabled: boolean?, pin: boolean?, dir: string?, version: table<string, any> }>
 	---the cryo modules, by path, or false for those that couldn't be required
 	local cryomods = {} ---@type table<string, { name: string, mod: Cryo.Module } | false>
 	local errors = {} ---@type table<string, string> why they couldn't be, by path
@@ -88,6 +89,7 @@ function M.parse(specs, origin)
 			end
 			hint.modnames = hint.modnames or spec.modname
 			hint.pin = hint.pin or spec.pin
+			hint.dir = hint.dir or spec_of.dir(spec)
 			for _, field in ipairs(spec_of.VERSION_FIELDS) do
 				local value = spec[field]
 				if value == nil and field == "branch" and type(spec.path) == "table" then
@@ -122,13 +124,20 @@ function M.parse(specs, origin)
 		tried[path] = true
 
 		local hint = hints[path] or {}
-		local remote = spec_of.is_remote(path)
+		local remote = hint.dir ~= nil or spec_of.is_remote(path)
 		if hint.disabled or hint.cryo == false or (remote and hint.cryo ~= true) then
 			return
 		end
 
 		local modnames = hint.modnames or (remote and spec_of.likely_modnames(path) or path)
-		if remote then
+		if hint.dir then
+			local why = folder.add(hint.dir)
+			if why then
+				cryomods[path] = false
+				errors[path] = why
+				return
+			end
+		elseif remote then
 			local version = spec_of.version(hint.version or {})
 			local added, why = pcall(vim.pack.add, { spec_of.pack_spec(path, version) }, { load = false })
 			if not added then
@@ -364,7 +373,7 @@ function M.parse(specs, origin)
 		if err then
 			vim.notify(("%s: %s"):format(path, err), vim.log.levels.ERROR)
 		end
-		m.version, m.follows, m.pin = version, label, hint.pin
+		m.version, m.follows, m.pin, m.dir = version, label, hint.pin, hint.dir
 		-- a branch moves on by itself, while these are only changed by the user
 		m.fixed = label ~= nil and not vim.startswith(label, "branch ")
 		m.dependencies = resolve_list(drafts[path].dependencies)
@@ -416,7 +425,7 @@ function M.parse(specs, origin)
 	local remotes = {}
 	for path, m in pairs(modules) do
 		finish(path, m)
-		if spec_of.is_remote(path) and m.enabled then
+		if spec_of.is_remote(path) and m.enabled and not m.dir then
 			table.insert(remotes, path)
 		end
 	end

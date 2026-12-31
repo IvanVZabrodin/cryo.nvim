@@ -2,6 +2,7 @@
 local M = {}
 
 local Graph = require("cryo.graph")
+local folder = require("cryo.dir")
 local log = require("cryo.log")
 local parse = require("cryo.parse")
 local spec = require("cryo.spec")
@@ -91,9 +92,17 @@ local function set_up(m)
 		end
 	end
 
-	if spec.is_remote(m.path) then
+	if m.dir or spec.is_remote(m.path) then
 		local start = vim.uv.hrtime()
-		vim.cmd.packadd(spec.repo_name(m.path))
+		if m.dir then
+			local err = folder.add(m.dir)
+			if err then
+				error(err, 0)
+			end
+			folder.source(m.dir)
+		else
+			vim.cmd.packadd(spec.repo_name(m.path))
+		end
 		m.stats.packadd = vim.uv.hrtime() - start
 	end
 
