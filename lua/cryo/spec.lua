@@ -1,4 +1,4 @@
--- What a single module spec means: its path, names, version and events
+-- What a single module spec means: its path, names and version
 local M = {}
 
 ---Whether a path is an address git can use by itself, and not a repository on GitHub
@@ -166,64 +166,6 @@ function M.resolve(name, names)
 		name = names[name]
 	end
 	return name
-end
-
----How each kind of event is written after `normalize_event`
----@type table<Cryo.EventType, fun(name: string, names: table<string, string>): string>
-local WRITTEN = {
-	aucmd = function(name) return name end,
-	ft = function(name) return "FileType " .. name end,
-	cmd = function(name) return ":" .. name:gsub("^:", "") end,
-	onload = function(name, names) return "after " .. M.resolve(name, names) end,
-}
-
----Whether Neovim would accept these, as it raises an error if not
----@type table<Cryo.EventType, fun(name: string): boolean>
-local VALID = {
-	aucmd = function(name)
-		-- `exists` also takes several with commas between them, which can't be used
-		local event = name:match("^%S+") or ""
-		return event:find("^%a+$") ~= nil and vim.fn.exists("##" .. event) == 1
-	end,
-	cmd = function(name) return name:find("^:?%u%w*$") ~= nil end,
-}
-
----Turns the ways to write an event into one, a string that is one of
----
---- - `"Event"` or `"Event pattern"`, for autocommands
---- - `":Command"`, for a user command
---- - `"after path"`, for when another module has loaded
----@param event Cryo.Event
----@param names table<string, string>
----@param modules table<string, Cryo.LoadedModule>
----@return string[]? events nil if it isn't valid
-function M.normalize_event(event, names, modules)
-	local kind, what
-	if type(event) == "table" then
-		kind, what = event[1], event[2]
-	elseif type(event) == "string" then
-		what = event
-		if vim.fn.exists("##" .. (event:match("^%S+") or "")) == 1 then
-			kind = "aucmd"
-		elseif modules[M.resolve(event, names)] then
-			kind = "onload"
-		else
-			kind = "cmd"
-		end
-	end
-
-	local write = WRITTEN[kind]
-	if not write then
-		return nil
-	end
-	local res = {}
-	for _, name in ipairs(type(what) == "table" and what or { what }) do
-		if type(name) ~= "string" or name == "" or VALID[kind] and not VALID[kind](name) then
-			return nil
-		end
-		table.insert(res, write(name, names))
-	end
-	return #res > 0 and res or nil
 end
 
 return M

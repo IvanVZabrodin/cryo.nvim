@@ -4,8 +4,9 @@ local M = {}
 local Graph = require("cryo.graph")
 local log = require("cryo.log")
 local parse = require("cryo.parse")
-local replay = require("cryo.replay")
 local spec = require("cryo.spec")
+local triggers = require("cryo.triggers")
+local after_module = require("cryo.triggers.module")
 
 ---@type Cryo.Graph by path
 M.graph = Graph.new()
@@ -21,7 +22,8 @@ M.options = {}
 ---where those are written
 ---@type Cryo.OptionSource
 M.origin = { by = "the config" }
----@type table<string, string[]> paths of the modules waiting for each event, as written by `parse`
+---what is waited for, and the paths of the modules that do, by the trigger's id
+---@type table<string, { trigger: Cryo.Trigger, paths: string[] }>
 M.events = {}
 ---when each event last loaded its modules
 ---@type table<string, integer>
@@ -79,24 +81,13 @@ function M.discover(specs, origin)
 	M.timing.parsed = vim.uv.hrtime()
 end
 
----commands that only exist to load the modules that make the real ones
----@type table<string, boolean>
-local stubs = {}
-
----@param name string
-local function remove_stub(name)
-	if stubs[name] then
-		stubs[name] = nil
-		pcall(vim.api.nvim_del_user_command, name)
-	end
-end
-
 ---@param m Cryo.LoadedModule
 local function set_up(m)
 	-- plugins may not expect their commands to exist already
-	for _, event in ipairs(m.events) do
-		if vim.startswith(event, ":") then
-			remove_stub(event:sub(2))
+	for _, trigger in ipairs(m.events) do
+		local kind = triggers.kind(trigger.kind)
+		if kind.disarm then
+			kind.disarm(trigger)
 		end
 	end
 
@@ -237,8 +228,9 @@ local function load_module(m, reason)
 		vim.notify("error while loading module " .. m.name .. ":\n" .. res.trace, vim.log.levels.ERROR)
 	end
 	announce("CryoLoad", { path = m.path, name = m.name, error = m.error })
-	if suc and M.events["after " .. m.path] then
-		M.emit("after " .. m.path)
+	local after = after_module.id(m.path)
+	if suc and M.events[after] then
+		M.emit(after)
 	end
 	return not suc and "error" or nil
 end
@@ -325,97 +317,25 @@ function M.start(mods, reason)
 	return problems
 end
 
----Makes a command that loads the modules, and then runs the real command
----@param name string
----@param mods string[]
-local function register_command(name, mods)
-	local event = ":" .. name
-	local function load()
-		remove_stub(name)
-		M.fired[event] = os.time()
-		M.start(mods, { kind = "event", by = event })
-	end
-
-	stubs[name] = true
-	vim.api.nvim_create_user_command(name, function(args)
-		load()
-		local info = vim.api.nvim_buf_get_commands(0, {})[name] or vim.api.nvim_get_commands({})[name]
-		if not info then
-			vim.notify(
-				("%s was loaded, but has no command :%s"):format(table.concat(mods, ", "), name),
-				vim.log.levels.ERROR
-			)
-			return
-		end
-
-		-- where this is a second command or a comment, it was taken for an argument
-		if info.bar and args.args:find('[|"]') then
-			local range = args.range == 2 and args.line1 .. "," .. args.line2
-				or args.range == 1 and tostring(args.line1)
-				or ""
-			vim.cmd(("%s %s%s%s %s"):format(args.mods, range, name, args.bang and "!" or "", args.args))
-			return
-		end
-
-		local cmd = { cmd = name, bang = args.bang, mods = args.smods, args = args.fargs }
-		if args.range == 1 then
-			cmd.range = { args.line1 }
-		elseif args.range == 2 then
-			cmd.range = { args.line1, args.line2 }
-		elseif args.count >= 0 then
-			cmd.count = args.count
-		end
-		-- these take everything as a single argument, spaces included
-		if args.args ~= "" and info.nargs:find("[1?]") then
-			cmd.args = { args.args }
-		end
-		vim.cmd(cmd)
-	end, {
-		bang = true,
-		range = true,
-		nargs = "*",
-		complete = function(_, line)
-			load()
-			return vim.fn.getcompletion(line, "cmdline")
-		end,
-	})
-end
-
----Loads the modules once the event happens
----@param event string see `normalize_event` in spec.lua
----@param mods string[] paths
-local function register_event(event, mods)
-	if vim.startswith(event, "after ") then
-		return -- `load_module` takes care of these
-	elseif vim.startswith(event, ":") then
-		if vim.iter(mods):any(function(path) return M.modules[path].enabled end) then
-			register_command(event:sub(2), mods)
-		end
-		return
-	end
-
-	local name, pattern = event:match("^(%S+)%s+(.+)$")
-	vim.api.nvim_create_autocmd(name or event, {
-		pattern = pattern,
-		once = true,
-		callback = function(ev)
-			M.fired[event] = os.time()
-			local before = replay.snapshot(ev.event)
-			M.start(mods, { kind = "event", by = event })
-			replay.run(ev, before)
-		end,
-	})
-end
-
 ---loads the modules waiting on an event, without the event happening
----@param event string
+---@param id string of a trigger
 ---@return integer count
-function M.emit(event)
-	M.fired[event] = os.time()
-	local waiting = M.events[event] or {}
+function M.emit(id)
+	M.fired[id] = os.time()
+	local waiting = M.events[id] and M.events[id].paths or {}
 	local count = #M.preview(waiting)
-	M.start(waiting, { kind = "event", by = event })
+	M.start(waiting, { kind = "event", by = id })
 	return count
+end
+
+---Starts waiting for a trigger, if that would load anything
+---@param trigger Cryo.Trigger
+---@param paths string[]
+local function arm(trigger, paths)
+	local kind = triggers.kind(trigger.kind)
+	if kind.arm and vim.iter(paths):any(function(path) return M.modules[path].enabled end) then
+		kind.arm(trigger, function() M.emit(trigger.id) end, paths)
+	end
 end
 
 ---Whether a module has been loaded
@@ -455,14 +375,14 @@ function M.setup(opts)
 		if m.lazy == false then
 			table.insert(startup, path)
 		else
-			for _, event in ipairs(m.events) do
-				M.events[event] = M.events[event] or {}
-				table.insert(M.events[event], path)
+			for _, trigger in ipairs(m.events) do
+				M.events[trigger.id] = M.events[trigger.id] or { trigger = trigger, paths = {} }
+				table.insert(M.events[trigger.id].paths, path)
 			end
 		end
 	end
-	for event, paths in pairs(M.events) do
-		register_event(event, paths)
+	for _, waiting in pairs(M.events) do
+		arm(waiting.trigger, waiting.paths)
 	end
 
 	M.start(startup, { kind = "startup" })

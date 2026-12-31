@@ -107,7 +107,7 @@ function M.module(app, m, ctx)
 		M.field(lines, "version", (m.follows or "default branch") .. (m.pin and ", pinned" or ""), w)
 	end
 	if next(m.events) then
-		M.field(lines, "events", table.concat(data.unique(m.events), ", "), w)
+		M.field(lines, "events", data.events(m), w)
 	end
 
 	if m.loaded then

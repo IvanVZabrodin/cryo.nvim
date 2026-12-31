@@ -84,9 +84,15 @@ function M.why(m)
 	elseif state == "failed" then
 		return { { "module not found or broken", "CryoUIError" } }
 	elseif next(m.events) then
-		return { { "waits for ", "CryoUIMuted" }, { table.concat(M.unique(m.events), ", ") } }
+		return { { "waits for ", "CryoUIMuted" }, { M.events(m) } }
 	end
 	return { { "only when needed", "CryoUIMuted" } }
+end
+
+---What a module waits for, to be shown
+---@return string
+function M.events(m)
+	return table.concat(M.unique(vim.tbl_map(function(trigger) return trigger.id end, m.events)), ", ")
 end
 
 ---@param list string[]

@@ -1,22 +1,26 @@
 local loader = require("cryo.loader")
 local data = require("cryo.manager.data")
 local info = require("cryo.manager.info")
+local triggers = require("cryo.triggers")
 local ui = require("cryo.ui")
 
 ---@class Cryo.View.Events : Cryo.View
 local M = { id = "events", label = "Events" }
 
 ---@class Cryo.EventItem
----@field event string
+---@field trigger Cryo.Trigger
 ---@field m Cryo.LoadedModule? nil for the event's own line
 
----@return table<string, Cryo.LoadedModule[]>
+---@return table<string, { trigger: Cryo.Trigger, modules: Cryo.LoadedModule[] }> by the trigger's id
 local function by_event()
 	local res = {}
 	for _, m in ipairs(data.modules()) do
-		for _, event in ipairs(data.unique(m.events)) do
-			res[event] = res[event] or {}
-			table.insert(res[event], m)
+		for _, trigger in ipairs(m.events) do
+			res[trigger.id] = res[trigger.id] or { trigger = trigger, modules = {} }
+			local modules = res[trigger.id].modules
+			if modules[#modules] ~= m then -- the same may be written twice
+				table.insert(modules, m)
+			end
 		end
 	end
 	return res
@@ -24,15 +28,15 @@ end
 
 function M.main(app, ctx)
 	local lines = {}
-	for event, modules in vim.spairs(by_event()) do
-		local shown = vim.tbl_filter(function(m) return app:matches(event) or app:matches(m.name) end, modules)
+	for event, waiting in vim.spairs(by_event()) do
+		local shown = vim.tbl_filter(function(m) return app:matches(event) or app:matches(m.name) end, waiting.modules)
 		if #shown > 0 then
 			local fired = loader.fired[event]
 			table.insert(lines, {
 				{ fired and " ⚡" or " · ", fired and "CryoUIOk" or "CryoUIMuted" },
 				{ (fired and " " or "") .. event, "CryoUIHeading" },
 				{ fired and os.date("  %H:%M:%S", fired) or "  not yet", "CryoUIMuted" },
-				item = { event = event },
+				item = { trigger = waiting.trigger },
 				id = event,
 			})
 			for i, m in ipairs(shown) do
@@ -41,7 +45,7 @@ function M.main(app, ctx)
 					{ i == #shown and "    ╰─ " or "    ├─ ", "CryoUITreeLine" },
 					{ icon[1] .. " ", icon[2] },
 					{ m.name },
-					item = { event = event, m = m },
+					item = { trigger = waiting.trigger, m = m },
 					id = event .. "\0" .. m.path,
 				})
 			end
@@ -58,8 +62,9 @@ function M.info(app, item, ctx)
 	if item.m then
 		return info.module(app, item.m, ctx)
 	end
-	local waiting = loader.preview(loader.events[item.event] or {})
-	local lines = { info.heading(item.event), {} }
+	local id = item.trigger.id
+	local waiting = loader.preview(loader.events[id] and loader.events[id].paths or {})
+	local lines = { info.heading(id), {} }
 	if #waiting == 0 then
 		info.paragraph(lines, "Everything waiting for this has been loaded.", ctx.width)
 	else
@@ -90,29 +95,19 @@ end
 
 function M.status() return { { "events that load modules", "CryoUIMuted" } } end
 
-local function fire(app, event)
-	local name, pattern = event:match("^(%S+)%s+(.+)$")
+---@param app Cryo.Manager
+---@param trigger Cryo.Trigger
+local function fire(app, trigger)
+	local simulate = triggers.kind(trigger.kind).simulate
 	local win = app.win.previous
 	if not vim.api.nvim_win_is_valid(win) then
 		return app:notify("the window behind this one is gone", vim.log.levels.WARN)
 	end
-	if vim.startswith(event, "after ") then
+	if not simulate then
 		return app:notify("this happens when that module loads, so load it instead", vim.log.levels.WARN)
 	end
 	local buf = vim.api.nvim_win_get_buf(win)
-	local ok, err = pcall(vim.api.nvim_win_call, win, function()
-		if vim.startswith(event, ":") then
-			vim.cmd(event:sub(2))
-			return
-		end
-		local opts = { modeline = false }
-		if pattern then
-			opts.pattern = pattern
-		else
-			opts.buffer = buf
-		end
-		vim.api.nvim_exec_autocmds(name or event, opts)
-	end)
+	local ok, err = pcall(vim.api.nvim_win_call, win, function() simulate(trigger, buf) end)
 	if not ok then
 		app:notify(tostring(err), vim.log.levels.ERROR)
 	end
@@ -126,7 +121,7 @@ function M.keys(app)
 			function()
 				local item = app:item()
 				if item then
-					app:notify(("loaded %d modules"):format(loader.emit(item.event)))
+					app:notify(("loaded %d modules"):format(loader.emit(item.trigger.id)))
 					app:refresh()
 				end
 			end,
@@ -138,10 +133,10 @@ function M.keys(app)
 				local item = app:item()
 				if item then
 					app:confirm(
-						"Fire " .. item.event,
+						"Fire " .. item.trigger.id,
 						"This triggers the real event, and every plugin listening to it will react. For example, BufWritePre can reformat the file.",
 						"fire",
-						function() fire(app, item.event) end
+						function() fire(app, item.trigger) end
 					)
 				end
 			end,

@@ -4,6 +4,7 @@ local M = {}
 
 local log = require("cryo.log")
 local spec_of = require("cryo.spec")
+local triggers = require("cryo.triggers")
 
 ---How options are merged, unless a module has its own `confmerge`
 function M.merge(a, b) return vim.tbl_deep_extend("force", a, b) end
@@ -363,9 +364,9 @@ function M.parse(specs, origin)
 
 		local events = {}
 		for _, event in ipairs(m.events) do
-			local normalized = spec_of.normalize_event(event, names, modules)
-			if normalized then
-				vim.list_extend(events, normalized)
+			local parsed = triggers.parse(event, { names = names, modules = modules })
+			if parsed then
+				vim.list_extend(events, parsed)
 			else
 				vim.notify(("invalid event for module %s: %s"):format(m.name, vim.inspect(event)), vim.log.levels.WARN)
 			end

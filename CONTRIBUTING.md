@@ -13,10 +13,11 @@ require("cryo").setup("options")
 lua/cryo/
   init.lua         setup(), load() and is_loaded()
   types.lua        types of the options and modules, for lua_ls
-  spec.lua         what a single spec means: path, version, events
+  spec.lua         what a single spec means: path, names, version
   parse.lua        merges all specs into one table of modules
   graph.lua        sorts modules by dependencies and priority
   loader.lua       installs and loads modules, and keeps track of them
+  triggers/        what modules can wait for, with a file for each kind
   replay.lua       repeats the event a module was loaded on
   build.lua        build steps of plugins
   bisect.lua       finds the module causing a problem

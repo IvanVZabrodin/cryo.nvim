@@ -98,7 +98,7 @@
 ---@field dependencies string[] paths
 ---@field dependors string[] paths
 ---@field submodules string[] paths
----@field events string[] As `"Event pattern"`, `":Command"` or `"after path"`
+---@field events Cryo.Trigger[]
 ---@field refs table<string, boolean> Everything it's called somewhere
 ---@field confmerge fun(a: table, b: table): table
 ---@field default_opts table?

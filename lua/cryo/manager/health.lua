@@ -100,7 +100,7 @@ function checks.useless_events(add)
 				level = "warn",
 				title = ("The events of %s have no effect"):format(m.name),
 				detail = ("It waits for %s, but was loaded at startup because %s depends on it. "):format(
-					table.concat(data.unique(m.events), ", "),
+					data.events(m),
 					data.name(m.reason.by)
 				) .. "If it isn't needed right away, list it under `submodules` instead of `dependencies`.",
 				module = m,

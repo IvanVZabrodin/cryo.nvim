@@ -21,6 +21,11 @@ local function notifications(fn)
 	return messages
 end
 
+---What a module waits for, as shown in `:Cryo`
+local function ids(m)
+	return vim.tbl_map(function(trigger) return trigger.id end, m.events)
+end
+
 test("a module mentioned twice gets the options of both", function()
 	local mods = parse.parse({
 		one = { "acme/one.nvim", opts = { a = 1, sub = { x = 1 } } },
@@ -157,7 +162,7 @@ test("a mistake in one spec only affects that one", function()
 		end
 	)
 	local fine = mods["acme/fine"]
-	eq({ { "InsertEnter" }, { "acme/dep" }, { "git" } }, { fine.events, fine.dependencies, fine.executables })
+	eq({ { "InsertEnter" }, { "acme/dep" }, { "git" } }, { ids(fine), fine.dependencies, fine.executables })
 	eq({ {}, 0 }, { mods["acme/bad"].opts, mods["acme/bad"].priority })
 	eq({}, mods["acme/events"].events)
 	eq(8, #messages)
@@ -245,7 +250,7 @@ test("events are written in one way", function()
 		"FileType cpp",
 		":Run",
 		"after acme/dap",
-	}, mods["acme/waits"].events)
+	}, ids(mods["acme/waits"]))
 	eq(1, #messages)
 end)
 
