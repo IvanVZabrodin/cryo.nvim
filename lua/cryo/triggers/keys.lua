@@ -63,6 +63,19 @@ function M.is_free(trigger)
 	return before.rhs == now.rhs and before.callback == now.callback
 end
 
+---loads what an operator is waiting for, set while that is cancelled
+---@type fun()?
+local pending
+
+---For the mapping of an operator, which can't do this itself
+function M.resume()
+	local run = pending
+	pending = nil
+	if run then
+		run()
+	end
+end
+
 ---@param trigger Cryo.Trigger
 ---@param load fun(): string[]
 ---@param paths string[]
@@ -70,9 +83,8 @@ function M.arm(trigger, load, paths)
 	local lhs, mode = trigger.lhs, trigger.mode
 	replaced[trigger.id] = global_mapping(trigger)
 
-	vim.keymap.set(mode, lhs, function()
-		-- typed before the keys, so these were already used up
-		local count, register = vim.v.count, vim.v.register
+	---@param before string what was typed before the keys, and used up by now
+	local function run(before)
 		local problems = load()
 		local shown = vim.fn.keytrans(vim.keycode(lhs))
 		if replaced[trigger.id] then
@@ -83,14 +95,24 @@ function M.arm(trigger, load, paths)
 			vim.notify(("%s has no mapping for %s"):format(table.concat(paths, ", "), shown), vim.log.levels.ERROR)
 			return
 		end
-		local typed = lhs
-		if mode == "n" or mode == "x" or mode == "v" then
-			typed = (register ~= '"' and '"' .. register or "") .. (count > 0 and count or "") .. lhs
+		-- each goes before what else was typed, so the last one comes first. Only the
+		-- keys can use mappings, as what's before them already did.
+		vim.api.nvim_feedkeys(vim.keycode("<Ignore>" .. lhs), "i", false)
+		vim.api.nvim_feedkeys(before, "in", false)
+	end
+
+	vim.keymap.set(mode, lhs, function()
+		local count = vim.v.count > 0 and tostring(vim.v.count) or ""
+		local register = vim.v.register ~= '"' and '"' .. vim.v.register or ""
+		if mode == "o" then
+			-- "no", and then v, V or CTRL-V if that was typed to change what it works on
+			local before = register .. count .. vim.v.operator .. vim.api.nvim_get_mode().mode:sub(3)
+			pending = function() run(before) end
+			-- nothing can be changed while an operator waits, so do it all again after this
+			return "<Esc><Cmd>lua require('cryo.triggers.keys').resume()<CR>"
 		end
-		-- before what else was typed; these can use mappings, unlike with "n"
-		vim.api.nvim_feedkeys(vim.keycode("<Ignore>" .. typed), "i", false)
+		run((mode == "n" or mode == "x" or mode == "v") and register .. count or "")
 	end, {
-		-- the only way to keep an operator waiting for the rest
 		expr = mode == "o",
 		desc = trigger.desc or "load " .. table.concat(paths, ", "),
 	})

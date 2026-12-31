@@ -202,6 +202,65 @@ test("keys: load what makes the mapping, and are typed again", function()
 	eq("", lua("return vim.fn.maparg('gn', 'n')"))
 end)
 
+test("keys: an operator is typed again, once anything can be loaded", function()
+	S.write(
+		S.config .. "/lua/textobj.lua",
+		[[return { setup = function()
+			vim.cmd("new")
+			vim.cmd("close")
+			if _G.fail then error("nope") end
+			vim.keymap.set("o", "iz", function() _G.seen = vim.fn.mode(1) vim.cmd("normal! viw") end)
+			vim.keymap.set("o", "W", "2w")
+			vim.keymap.set("o", "Q", "w")
+		end }]]
+	)
+	S.write(
+		S.config .. "/lua/options.lua",
+		[[return { modules = { { "textobj", keys = { { "iz", mode = "o" }, { "W", mode = "o" }, { "Q", mode = "o" } } } } }]]
+	)
+	local function begin(line)
+		start()
+		lua("vim.api.nvim_set_current_line(...)", line or "one two three four five")
+	end
+	local function line() return lua("return vim.api.nvim_get_current_line()") end
+	begin()
+	keys("dizx")
+	eq({ "two three four five", "" }, { line(), S.notes() })
+	begin()
+	keys("cizne<Esc>")
+	eq("ne two three four five", line())
+	begin()
+	keys("gUizw.")
+	eq("ONE TWO three four five", line())
+	begin()
+	keys('"adiz')
+	eq("one", lua("return vim.fn.getreg('a')"))
+	begin()
+	keys("2dQ")
+	eq("three four five", line())
+	begin()
+	keys("d2Q")
+	eq("three four five", line())
+	begin()
+	lua("vim.keymap.set('n', 'c', 'd'); vim.keymap.set('n', 'd', 'x')")
+	keys("ciz")
+	eq(" two three four five", line())
+	begin()
+	lua("function _G.op() _G.ran = true end vim.o.operatorfunc = 'v:lua.op'")
+	keys("g@iz")
+	eq(true, lua("return _G.ran"))
+	begin()
+	keys("dviz")
+	eq("nov", lua("return _G.seen"))
+	begin()
+	lua("_G.fail = true")
+	keys("diz")
+	S.has("iz can't be used yet. textobj: error", S.notes())
+	lua("_G.fail = false")
+	keys("diz")
+	eq(" two three four five", line())
+end)
+
 test("keys and commands can be used again after a failure", function()
 	S.write(
 		S.config .. "/lua/failing.lua",
